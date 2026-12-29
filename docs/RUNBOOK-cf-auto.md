@@ -40,7 +40,7 @@ measure CF/VLESS availability or represent three mainland carriers.
 - `CF_OPTIMIZATION_ENABLED=true` enables the scheduler; absent/false is off.
 - One PostgreSQL session lock serializes cycles and rollbacks across app replicas.
   The cron wakes every five minutes; `CF_OPTIMIZATION_INTERVAL_MINUTES` selects
-  a 5/10/15/20/30-minute UTC-aligned interval (default 5, invalid values stop work).
+  a 5/10/15/20/30/60/120-minute UTC-aligned interval (default 5, invalid values stop work).
   Active auto-enabled nodes are visited oldest-attempt-first.
   A cycle stops starting new batches after three minutes; the current batch is
   bounded by its own timeout. Failures back off 5/10/20/40/60 minutes. Request-quota
@@ -66,7 +66,9 @@ measure CF/VLESS availability or represent three mainland carriers.
   exhaustion still permits health checks. Failed reservations are not refunded.
   TLS/control traffic and connectivity responses are extra, so this is not a
   total egress/billing ceiling. Provision and monitor cloud limits separately.
-- Results older than 30 minutes lose regional attribution and may be used only
+- Results older than the freshness window (`30` minutes for `<=15`-minute intervals
+  and low-budget paired mode; `2.5 × interval` capped at 24 hours for `20/30/60/120`-minute
+  intervals, e.g., `5` hours at `120` minutes) lose regional attribution and may be used only
   as generic candidates. After 24 hours they are omitted. Bad worker identity,
   changed node credentials/config, removed probes or non-CF addresses cannot be
   republished from old snapshots. Candidate tests do not update node health.
