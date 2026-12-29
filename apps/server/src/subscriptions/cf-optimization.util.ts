@@ -5,6 +5,11 @@ import type { NodeExportInfo } from './uri-builder';
 
 export const FRESH_MS = 30 * 60_000;
 export const STALE_MS = 24 * 60 * 60_000;
+
+export function freshWindowMs(intervalMinutes?: number | null): number {
+  if (!intervalMinutes || !Number.isFinite(intervalMinutes) || intervalMinutes <= 15) return FRESH_MS;
+  return Math.min(STALE_MS, Math.max(FRESH_MS, Math.round(intervalMinutes * 2.5 * 60_000)));
+}
 export interface CfRegion { key: string; label: string }
 export interface CfProbe {
   id: string; url: string; tokenEnv: string; region: string; regionKey?: string;
@@ -94,11 +99,11 @@ export function discoverCandidates(ranges: string[], key: string, defaults: stri
   return [...new Set(candidates)].filter(ip => allowedByRanges(ip, ranges)).slice(0, 64);
 }
 
-export function updateObservations(old: CfObservation[], results: CfMeasurement[], now: number): CfObservation[] {
+export function updateObservations(old: CfObservation[], results: CfMeasurement[], now: number, freshMs: number = FRESH_MS): CfObservation[] {
   const entries = new Map(old.map(o => [o.ip, o]));
   for (const r of results) {
     const prior = entries.get(r.ip);
-    const recent = prior && now - prior.checkedAt <= FRESH_MS;
+    const recent = prior && now - prior.checkedAt <= freshMs;
     const ok = r.ok && Number.isFinite(r.latency) && r.latency >= 0 && r.latency <= 60_000;
     entries.set(r.ip, {
       ip: r.ip, passed: ok ? Math.min(20, (recent ? prior.passed : 0) + 1) : 0,
@@ -113,8 +118,8 @@ export function updateObservations(old: CfObservation[], results: CfMeasurement[
     .sort((a, b) => b.checkedAt - a.checkedAt).slice(0, 64);
 }
 
-export function rankCandidates(observations: CfObservation[], incumbent: CfObservation[], now: number): CfObservation[] {
-  const eligible = observations.filter(o => o.passed >= 2 && !o.failed && now - o.checkedAt <= FRESH_MS);
+export function rankCandidates(observations: CfObservation[], incumbent: CfObservation[], now: number, freshMs: number = FRESH_MS): CfObservation[] {
+  const eligible = observations.filter(o => o.passed >= 2 && !o.failed && now - o.checkedAt <= freshMs);
   const bandwidthReady = [...eligible, ...incumbent].length > 0 && [...eligible, ...incumbent]
     .every(o => o.bytesPerSecond && now - (o.bandwidthAt ?? 0) < 6 * 3600_000);
   const compare = (a: CfObservation, b: CfObservation) => {
@@ -126,7 +131,7 @@ export function rankCandidates(observations: CfObservation[], incumbent: CfObser
   eligible.sort(compare);
   const retained = incumbent.flatMap(previous => {
     const current = observations.find(o => o.ip === previous.ip);
-    return current && current.failed < 2 && now - current.checkedAt <= FRESH_MS ? [current] : [];
+    return current && current.failed < 2 && now - current.checkedAt <= freshMs ? [current] : [];
   });
   for (const candidate of eligible) {
     if (retained.some(o => o.ip === candidate.ip)) continue;

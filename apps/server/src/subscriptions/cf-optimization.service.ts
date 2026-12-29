@@ -6,7 +6,7 @@ import { CfAccessService } from './cf-access.service';
 import { CF_IP_RANGES, assertCfManagedNode, isCfManagedNode } from './cf-access.util';
 import { withPostgresAdvisoryLocks } from '../common/database/advisory-lock';
 import { allowedByRanges, automaticVariants, regionalCandidates, CfMeasurement, CfObservation, CfProbe,
-  discoverCandidates, fingerprint, FRESH_MS, probeRegistry, rangeList, rankCandidates, STALE_MS, updateObservations } from './cf-optimization.util';
+  discoverCandidates, fingerprint, FRESH_MS, freshWindowMs, probeRegistry, rangeList, rankCandidates, STALE_MS, updateObservations } from './cf-optimization.util';
 import type { NodeExportInfo } from './uri-builder';
 import { cfXhttpCredentials, cfXhttpProfile, isCfXhttp } from '../nodes/protocols/cf-xhttp';
 
@@ -101,8 +101,13 @@ export class CfOptimizationService {
 
   private intervalMinutes(): number {
     const raw = process.env.CF_OPTIMIZATION_INTERVAL_MINUTES ?? '5';
-    if (!/^(5|10|15|20|30)$/.test(raw)) throw new Error('INVALID_PROBE_INTERVAL');
+    if (!/^(5|10|15|20|30|60|120)$/.test(raw)) throw new Error('INVALID_PROBE_INTERVAL');
     return Number(raw);
+  }
+
+  private freshMs(): number {
+    if (process.env.CF_OPTIMIZATION_LOW_BUDGET === 'true') return FRESH_MS;
+    try { return freshWindowMs(this.intervalMinutes()); } catch { return FRESH_MS; }
   }
 
   private async reserveMonthlyBatch(now: number, limit: number): Promise<boolean> {
@@ -145,6 +150,7 @@ export class CfOptimizationService {
   async variants(exported: NodeExportInfo, node: Record<string, unknown> & { id: string }, defaultIp: string | null) {
     const ranges = await this.ranges();
     const now = Date.now();
+    const freshMs = this.freshMs();
     const rows = await this.prisma.cfOptimization.findMany({ where: { nodeId: node.id } });
     let probes: CfProbe[] = [];
     try { probes = this.probes(node.id); } catch { /* Invalid registry must not publish attributed rankings. */ }
@@ -157,9 +163,9 @@ export class CfOptimizationService {
       if (age > STALE_MS) return [];
       const observations = (row.published as unknown as CfObservation[]).filter(o => allowedByRanges(o.ip, ranges)
         && now - o.checkedAt <= STALE_MS && o.failed < 2);
-      const fresh = observations.filter(o => now - o.checkedAt <= FRESH_MS);
-      const stale = observations.filter(o => now - o.checkedAt > FRESH_MS);
-      return [{ region: age <= FRESH_MS && probe.regionKey ? { key: probe.regionKey, label: probe.region } : undefined, observations: fresh },
+      const fresh = observations.filter(o => now - o.checkedAt <= freshMs);
+      const stale = observations.filter(o => now - o.checkedAt > freshMs);
+      return [{ region: age <= freshMs && probe.regionKey ? { key: probe.regionKey, label: probe.region } : undefined, observations: fresh },
         { region: undefined, observations: stale }];
     });
     return automaticVariants(exported, node.id, regionalCandidates(measured, regions), defaultIp && allowedByRanges(defaultIp, ranges) ? defaultIp : null, regions);
@@ -192,18 +198,19 @@ export class CfOptimizationService {
     const estimatedMaxDailyRequestsPerProbe = Math.max(0, ...assignments) * batchesPerDay * MAX_BATCH_IPS;
     const regions = [...new Map(probes.filter(p => p.regionKey).map(p => [p.regionKey!, { key: p.regionKey!, label: p.region }])).values()];
     const reason = this.ineligibleReason(node);
+    const freshMs = this.freshMs();
     const profiles = probes.map(p => {
       const row = rows.find(r => r.probeId === p.id && r.fingerprint === this.rowFingerprint(node, p));
       return { probeId: p.id, regionKey: p.regionKey ?? null, region: p.region, networkType: 'CLOUD', carrier: 'GENERIC',
         classification: p.regionKey ? 'REGIONAL' : 'GENERIC', checkedAt: row?.checkedAt ?? null,
-        stale: !row || now - row.checkedAt.getTime() > FRESH_MS,
+        stale: !row || now - row.checkedAt.getTime() > freshMs,
         error: row?.error ?? null, revision: row?.revision ?? 0,
         candidates: row?.published ?? [], observations: row?.observations ?? [] };
     });
     const freshProbeIds = new Set(rows.filter(r => probes.some(p => p.id === r.probeId && r.fingerprint === this.rowFingerprint(node, p))
       && !['PROBE_IDENTITY_OR_CAPABILITY_MISMATCH', 'INVALID_PROBE_RESULT'].includes(r.error ?? '')
-      && now - r.checkedAt.getTime() <= FRESH_MS && Array.isArray(r.published)
-      && (r.published as unknown as CfObservation[]).some(o => now - o.checkedAt <= FRESH_MS && o.failed < 2
+      && now - r.checkedAt.getTime() <= freshMs && Array.isArray(r.published)
+      && (r.published as unknown as CfObservation[]).some(o => now - o.checkedAt <= freshMs && o.failed < 2
         && allowedByRanges(o.ip, (ranges?.value as { cidrs?: string[] } | undefined)?.cidrs ?? CF_IP_RANGES))).map(r => r.probeId));
     const enabled = process.env.CF_OPTIMIZATION_ENABLED === 'true';
     const state = reason ? 'INELIGIBLE' : registryError || budgetError ? 'CONFIG_ERROR' : !enabled ? 'DISABLED'
@@ -270,7 +277,8 @@ export class CfOptimizationService {
     this.running = true;
     try {
       const interval = this.intervalMinutes();
-      if (!lowBudget && time.getUTCMinutes() % interval !== 0) return;
+      const utcMinuteOfDay = time.getUTCHours() * 60 + time.getUTCMinutes();
+      if (!lowBudget && utcMinuteOfDay % interval !== 0) return;
       await withPostgresAdvisoryLocks(['cf-optimization'], async () => {
         const probes = this.probes();
         if (!probes.length) return;
@@ -336,7 +344,8 @@ export class CfOptimizationService {
       const pool = discoveryDue ? discoverCandidates(ranges, `${probe.id}:${node.id}:${Math.floor(now / (6 * 3600_000))}`,
         dns ? [dns] : [], published.map(o => o.ip)) : observed.map(o => o.ip);
       // Prioritize incumbents, then untested/probation candidates; failed addresses cool down for six hours.
-      const probation = (ip: string) => observed.some(o => o.ip === ip && o.passed === 1 && now - o.checkedAt <= FRESH_MS) ? 0 : 1;
+      const freshMs = this.freshMs();
+      const probation = (ip: string) => observed.some(o => o.ip === ip && o.passed === 1 && now - o.checkedAt <= freshMs) ? 0 : 1;
       const ips = [...new Set([...published.map(o => o.ip), ...pool.sort((a, b) => probation(a) - probation(b)
         || (observed.find(o => o.ip === a)?.checkedAt ?? 0) - (observed.find(o => o.ip === b)?.checkedAt ?? 0))])]
         .filter(ip => allowedByRanges(ip, ranges) && !observed.some(o => o.ip === ip && o.failed >= 2 && now - o.checkedAt < 6 * 3600_000)).slice(0, MAX_BATCH_IPS);
@@ -368,10 +377,10 @@ export class CfOptimizationService {
       if (new Set(results.map(r => r.ip)).size !== ips.length || results.some(r => !ips.includes(r.ip) || typeof r.ok !== 'boolean'
         || !Number.isFinite(r.latency) || (r.bytes !== undefined && (!downloadIps.includes(r.ip) || !Number.isFinite(r.bytes)
           || r.bytes !== 1024 * 1024 || !Number.isFinite(r.durationMs) || r.durationMs! <= 0 || r.durationMs! > 20_000)))) throw new Error('Invalid measurements');
-      const observations = updateObservations(observed, results, now);
+      const observations = updateObservations(observed, results, now, freshMs);
       // Keep yet-unprobed discoveries in the bounded queue for subsequent rounds.
       for (const ip of pool) if (!observations.some(o => o.ip === ip)) observations.push({ ip, passed: 0, failed: 0, latency: 60_000, checkedAt: 0 });
-      const next = rankCandidates(observations, published, now);
+      const next = rankCandidates(observations, published, now, freshMs);
       const changed = fingerprint(next.map(o => o.ip)) !== fingerprint(published.map(o => o.ip));
       // Configuration changes/deletion during a probe invalidate its outcome.
       const current = await this.prisma.node.findUnique({ where: { id: node.id } });

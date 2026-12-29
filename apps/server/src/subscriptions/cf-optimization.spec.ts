@@ -1,5 +1,5 @@
 import { CfOptimizationService, boundedText, nodeFingerprint } from './cf-optimization.service';
-import { automaticVariants, allowedByRanges, discoverCandidates, fingerprint, FRESH_MS, probeRegistry,
+import { automaticVariants, allowedByRanges, discoverCandidates, fingerprint, FRESH_MS, freshWindowMs, probeRegistry,
   rankCandidates, rangeList, regionalCandidates, updateObservations } from './cf-optimization.util';
 import { CF_IP_RANGES } from './cf-access.util';
 import { buildClashSubscription, buildFullSingboxConfig, buildHomeProxyConfig } from './uri-builder';
@@ -694,5 +694,70 @@ describe('probe to publication pipeline', () => {
     await service.measure(node as any, regional);
     clock.mockReturnValue(now + 15 * 60_000); await service.measure(node as any, regional);
     expect(row.profile).toBe('REGION:ap-chengdu'); expect(row.error).toBeNull(); expect(row.published.length).toBeGreaterThan(0);
+  });
+  it('supports 60-minute and 120-minute UTC-day-aligned schedules with scaled freshness windows', async () => {
+    expect(freshWindowMs(5)).toBe(FRESH_MS);
+    expect(freshWindowMs(15)).toBe(FRESH_MS);
+    expect(freshWindowMs(20)).toBe(50 * 60_000);
+    expect(freshWindowMs(60)).toBe(150 * 60_000);
+    expect(freshWindowMs(120)).toBe(300 * 60_000);
+
+    process.env.CF_OPTIMIZATION_ENABLED = 'true';
+    process.env.CF_OPTIMIZATION_LOW_BUDGET = 'false';
+    process.env.CF_OPTIMIZATION_INTERVAL_MINUTES = '120';
+    process.env.CF_OPTIMIZATION_MAX_MONTHLY_BATCHES = '10000';
+    const probes = [guangzhou, chengdu].map(region => ({ ...probe, id: region.key, regionKey: region.key, region: region.label }));
+    process.env.CF_OPTIMIZATION_PROBES = JSON.stringify(probes);
+    db.node.findFirst = jest.fn().mockResolvedValue(automaticNode);
+    db.node.findMany = jest.fn().mockResolvedValue([automaticNode]);
+    db.cfOptimization.findMany = jest.fn().mockResolvedValue([]);
+    jest.spyOn(service, 'syncRanges').mockResolvedValue();
+    const measure = jest.spyOn(service, 'measure').mockResolvedValue();
+    const baseUtc = Date.UTC(2026, 11, 29, 0, 0, 0);
+    clock.mockReturnValue(baseUtc);
+    await service.tick(); expect(measure).toHaveBeenCalledTimes(2);
+    // 01:00 UTC must NOT run under a 120-minute interval (regression guard against getUTCMinutes() % 120 === 0).
+    clock.mockReturnValue(baseUtc + 60 * 60_000);
+    await service.tick(); expect(measure).toHaveBeenCalledTimes(2);
+    // 02:00 UTC runs the next slot.
+    clock.mockReturnValue(baseUtc + 120 * 60_000);
+    await service.tick(); expect(measure).toHaveBeenCalledTimes(4);
+
+    // Budget reporting for 7 eligible nodes at 120-minute cadence stays comfortably within 10,000 monthly & 5,000 daily caps.
+    db.node.findMany.mockResolvedValue(Array.from({ length: 7 }, (_, i) => ({ ...automaticNode, id: `node-${i}` })));
+    const status = await service.status(node.id, 'owner');
+    expect(status.budget).toMatchObject({
+      intervalMinutes: 120,
+      monthlyLimit: 10000,
+      estimatedMonthlyBatchesPerNode: 720,
+      estimatedMonthlyBatchesTotal: 5040,
+      estimatedMaxDailyRequestsPerProbe: 672,
+      constrained: false,
+      dailyConstrained: false,
+    });
+
+    // Two consecutive passes 2 hours apart promote under the 5-hour freshness window; >5h ages out to GENERIC/STALE.
+    measure.mockRestore();
+    const regional = probes[0];
+    remote.mockImplementation(async (_url, options) => {
+      if (!options?.body) return new Response(JSON.stringify({ protocol: 2, probeId: regional.id, features: ['vless-ws-tls'], regionKey: guangzhou.key, networkType: 'CLOUD' }));
+      const body = JSON.parse(options.body as string); requests.push(body);
+      return new Response(JSON.stringify({ protocol: 2, probeId: regional.id, regionKey: guangzhou.key, networkType: 'CLOUD',
+        results: body.ips.map((ip: string) => ({ ip, ok: true, latency: 50 })) }));
+    });
+    const identity = fingerprint([nodeFingerprint(node), fingerprint([regional, fingerprint('f'.repeat(32))])]);
+    clock.mockReturnValue(baseUtc);
+    await service.measure(node as any, regional);
+    clock.mockReturnValue(baseUtc + 120 * 60_000);
+    await service.measure(node as any, regional);
+    expect(row.published.length).toBeGreaterThan(0);
+
+    db.cfOptimization.findMany.mockResolvedValue([{ probeId: regional.id, fingerprint: identity,
+      checkedAt: new Date(baseUtc + 120 * 60_000), profile: `REGION:${guangzhou.key}`,
+      published: [{ ...observation('104.16.0.1'), checkedAt: baseUtc + 120 * 60_000 }] }]);
+    clock.mockReturnValue(baseUtc + 360 * 60_000); // 4 hours after check (<= 5h fresh window)
+    expect((await service.variants(exported, node, null))[0].cfProfile).toBe(`REGION:${guangzhou.key}`);
+    clock.mockReturnValue(baseUtc + 420 * 60_000 + 1); // >5 hours after check
+    expect((await service.variants(exported, node, null))[0].cfProfile).toBe('GENERIC');
   });
 });
