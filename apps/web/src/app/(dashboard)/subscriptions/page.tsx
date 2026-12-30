@@ -441,39 +441,40 @@ export default function SubscriptionsPage() {
     const shared = viewerData?.shared ?? [];
 
     return (
-      <AppCard>
+      <>
         <PageHeader
           title="我的订阅"
           addLabel="新增订阅"
           onAdd={() => setCreateOpen(true)}
         />
+        <AppCard>
+          {mine.length === 0 ? (
+            <EmptyState
+              title="还没有订阅"
+              description="创建订阅后可将一组节点打包成一个订阅链接，导入客户端即可使用"
+              actionLabel="新增订阅"
+              onAction={() => setCreateOpen(true)}
+            />
+          ) : (
+            <Collapse
+              defaultActiveKey={mine.map((s) => s.id)}
+              items={buildCollapseItems(mine, { readonly: false })}
+              style={collapseStyle}
+            />
+          )}
 
-        {mine.length === 0 ? (
-          <EmptyState
-            title="还没有订阅"
-            description="创建订阅后可将一组节点打包成一个订阅链接，导入客户端即可使用"
-            actionLabel="新增订阅"
-            onAction={() => setCreateOpen(true)}
-          />
-        ) : (
-          <Collapse
-            defaultActiveKey={mine.map((s) => s.id)}
-            items={buildCollapseItems(mine, { readonly: false })}
-            style={collapseStyle}
-          />
-        )}
+          <Divider titlePlacement="start" style={{ marginTop: 32 }}>共享订阅</Divider>
 
-        <Divider titlePlacement="start" style={{ marginTop: 32 }}>共享订阅</Divider>
-
-        {shared.length === 0 ? (
-          <EmptyState title="暂无分享给你的订阅" />
-        ) : (
-          <Collapse
-            defaultActiveKey={shared.map((s) => s.id)}
-            items={buildCollapseItems(shared, { readonly: true, useShareToken: true })}
-            style={collapseStyle}
-          />
-        )}
+          {shared.length === 0 ? (
+            <EmptyState title="暂无分享给你的订阅" />
+          ) : (
+            <Collapse
+              defaultActiveKey={shared.map((s) => s.id)}
+              items={buildCollapseItems(shared, { readonly: true, useShareToken: true })}
+              style={collapseStyle}
+            />
+          )}
+        </AppCard>
 
         <SubscriptionFormModal
           open={createOpen}
@@ -497,7 +498,7 @@ export default function SubscriptionsPage() {
         <Modal open={!!linkTarget} footer={null} onCancel={() => setLinkTarget(null)} title="订阅链接" width={560} style={{ maxWidth: '95vw' }}>
           {linkTarget && <LinkTabs formats={linkTarget} />}
         </Modal>
-      </AppCard>
+      </>
     );
   }
 
@@ -505,28 +506,29 @@ export default function SubscriptionsPage() {
   const subs = ownerData ?? [];
 
   return (
-    <AppCard>
+    <>
       <PageHeader
         title="订阅管理"
         addLabel="新增订阅"
         extra={<Button href="/usage" icon={<TeamOutlined />}>使用观测</Button>}
         onAdd={() => setCreateOpen(true)}
       />
-
-      {subs.length === 0 ? (
-        <EmptyState
-          title="还没有订阅"
-          description="创建订阅后可将一组节点打包成一个订阅链接，导入客户端即可使用"
-          actionLabel="新增订阅"
-          onAction={() => setCreateOpen(true)}
-        />
-      ) : (
-        <Collapse
-          defaultActiveKey={subs.map((s) => s.id)}
-          items={buildCollapseItems(subs, { readonly: false })}
-          style={collapseStyle}
-        />
-      )}
+      <AppCard>
+        {subs.length === 0 ? (
+          <EmptyState
+            title="还没有订阅"
+            description="创建订阅后可将一组节点打包成一个订阅链接，导入客户端即可使用"
+            actionLabel="新增订阅"
+            onAction={() => setCreateOpen(true)}
+          />
+        ) : (
+          <Collapse
+            defaultActiveKey={subs.map((s) => s.id)}
+            items={buildCollapseItems(subs, { readonly: false })}
+            style={collapseStyle}
+          />
+        )}
+      </AppCard>
 
       <SubscriptionFormModal
         open={createOpen}
@@ -570,7 +572,7 @@ export default function SubscriptionsPage() {
       <Modal open={!!linkTarget} footer={null} onCancel={() => setLinkTarget(null)} title="订阅链接" width={560} style={{ maxWidth: '95vw' }}>
         {linkTarget && <LinkTabs formats={linkTarget} />}
       </Modal>
-    </AppCard>
+    </>
   );
 }
 

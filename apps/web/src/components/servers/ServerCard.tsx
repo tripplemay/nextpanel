@@ -1,8 +1,6 @@
 'use client';
 
 import dayjs from '@/lib/dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
-import 'dayjs/locale/zh-cn';
 import { Space, Tag, Typography, Dropdown, Button, Tooltip, theme as antdTheme } from 'antd';
 import ServerTagList from './ServerTagList';
 
@@ -75,37 +73,71 @@ export default function ServerCard({
     <AppCard
       size="small"
       hoverable
-      style={{ opacity: isDeleting ? 0.6 : 1, cursor: 'pointer' }}
+      style={{ opacity: isDeleting ? 0.6 : 1, cursor: 'pointer', height: '100%' }}
       styles={{ body: { padding: 16 } }}
       onClick={() => router.push(`/servers/${server.id}`)}
     >
       {/* 标题行 */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
-        <div style={{ minWidth: 0 }}>
-          <Space size={4}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          gap: 8,
+          marginBottom: 8,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2,
+            minWidth: 0,
+            flex: 1,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
             {server.countryCode && (
               <span
                 className={`fi fi-${server.countryCode.toLowerCase()} fis`}
                 style={{ width: 16, height: 16, borderRadius: '50%', flexShrink: 0 }}
               />
             )}
-            <Text strong style={{ fontSize: 14 }} ellipsis>{server.name}</Text>
+            <Text
+              strong
+              style={{ fontSize: 14, minWidth: 0, flex: '0 1 auto' }}
+              ellipsis={{ tooltip: server.name }}
+            >
+              {server.name}
+            </Text>
             {server.notes && (
               <Tooltip title={server.notes}>
-                <FileTextOutlined style={{ color: '#8c8c8c', fontSize: 11 }} />
+                <FileTextOutlined
+                  style={{ color: token.colorTextTertiary, fontSize: 11, flexShrink: 0 }}
+                />
               </Tooltip>
             )}
-          </Space>
-          <Space size={4}>
-            <Text type="secondary" style={{ fontSize: 12 }}>{server.ip}</Text>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <Text
+              type="secondary"
+              style={{
+                fontSize: 12,
+                fontFamily: 'var(--font-mono)',
+                fontVariantNumeric: 'tabular-nums',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {server.ip}
+            </Text>
             <GfwDot gfwBlocked={server.ipCheck?.gfwBlocked} />
-          </Space>
+          </div>
           {(server.region || server.provider) && (
-            <div>
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                {[server.region, server.provider].filter(Boolean).join(' · ')}
-              </Text>
-            </div>
+            <Text type="secondary" style={{ fontSize: 11 }} ellipsis>
+              {[server.region, server.provider].filter(Boolean).join(' · ')}
+            </Text>
           )}
         </div>
         {!isDeleting && !hasDeleteError && (
@@ -143,7 +175,13 @@ export default function ServerCard({
               ],
             }}
           >
-            <Button size="small" type="text" icon={<MoreOutlined />} onClick={(e) => e.stopPropagation()} />
+            <Button
+              size="small"
+              type="text"
+              icon={<MoreOutlined />}
+              style={{ flexShrink: 0 }}
+              onClick={(e) => e.stopPropagation()}
+            />
           </Dropdown>
         )}
       </div>

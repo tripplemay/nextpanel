@@ -163,7 +163,10 @@ export default function ServersPage() {
       router.replace('/servers');
     }
   }, [data, router]);
-  if (isError) message.error('加载服务器失败');
+
+  useEffect(() => {
+    if (isError) void message.error('加载服务器失败');
+  }, [isError, message]);
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => serversApi.delete(id),

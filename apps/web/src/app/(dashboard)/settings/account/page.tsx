@@ -105,98 +105,99 @@ export default function AccountSettingsPage() {
   }
 
   return (
-    <AppCard>
+    <>
       <PageHeader title="账户安全" />
-
-      <Card title="修改密码" size="small" style={{ maxWidth: 400 }}>
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={changePassword}
-          disabled={changingPassword}
-        >
-          <Form.Item
-            name="currentPassword"
-            label="当前密码"
-            rules={[{ required: true, message: '请输入当前密码' }]}
+      <AppCard>
+        <Card title="修改密码" size="small" style={{ maxWidth: 400 }}>
+          <Form
+            form={form}
+            layout="vertical"
+            onFinish={changePassword}
+            disabled={changingPassword}
           >
-            <Input.Password />
-          </Form.Item>
+            <Form.Item
+              name="currentPassword"
+              label="当前密码"
+              rules={[{ required: true, message: '请输入当前密码' }]}
+            >
+              <Input.Password />
+            </Form.Item>
 
-          <Form.Item
-            name="newPassword"
-            label="新密码"
-            rules={[
-              { required: true, message: '请输入新密码' },
-              { min: 6, message: '密码至少 6 位' },
-            ]}
-          >
-            <Input.Password />
-          </Form.Item>
+            <Form.Item
+              name="newPassword"
+              label="新密码"
+              rules={[
+                { required: true, message: '请输入新密码' },
+                { min: 6, message: '密码至少 6 位' },
+              ]}
+            >
+              <Input.Password />
+            </Form.Item>
 
-          <Form.Item
-            name="confirmPassword"
-            label="确认新密码"
-            dependencies={['newPassword']}
-            rules={[
-              { required: true, message: '请确认新密码' },
-              ({ getFieldValue }) => ({
-                validator(_, value) {
-                  if (!value || getFieldValue('newPassword') === value) {
-                    return Promise.resolve();
-                  }
-                  return Promise.reject(new Error('两次输入的密码不一致'));
-                },
-              }),
-            ]}
-          >
-            <Input.Password />
-          </Form.Item>
+            <Form.Item
+              name="confirmPassword"
+              label="确认新密码"
+              dependencies={['newPassword']}
+              rules={[
+                { required: true, message: '请确认新密码' },
+                ({ getFieldValue }) => ({
+                  validator(_, value) {
+                    if (!value || getFieldValue('newPassword') === value) {
+                      return Promise.resolve();
+                    }
+                    return Promise.reject(new Error('两次输入的密码不一致'));
+                  },
+                }),
+              ]}
+            >
+              <Input.Password />
+            </Form.Item>
 
-          <Button type="primary" htmlType="submit" loading={changingPassword}>
-            修改密码
-          </Button>
-        </Form>
-      </Card>
-
-      <Card title="登录会话" size="small" style={{ maxWidth: 400, marginTop: 16 }}>
-        <Space direction="vertical">
-          <Text type="secondary">撤销此前签发的登录凭证，仅当前设备获得新会话。修改密码则会退出所有设备。</Text>
-          <Button onClick={revokeOtherSessions}>退出其他设备</Button>
-        </Space>
-      </Card>
-
-      {/* TODO: 企业微信绑定暂时屏蔽，等可信IP配置完成后恢复 */}
-      {/* eslint-disable-next-line no-constant-binary-expression -- Keep enterprise binding disabled pending real OAuth acceptance. */}
-      {false && wxConfig?.configured && (
-        <Card title="企业微信绑定" size="small" style={{ maxWidth: 400, marginTop: 16 }}>
-          {bindStatus?.bound ? (
-            <Space direction="vertical" size={12}>
-              <div>
-                <Text type="secondary">已绑定：</Text>
-                <Tag color="green" style={{ marginLeft: 8 }}>{bindStatus?.wxWorkName}</Tag>
-              </div>
-              <Button
-                danger
-                onClick={() => unbindMutation.mutate()}
-                loading={unbindMutation.isPending}
-              >
-                解除绑定
-              </Button>
-            </Space>
-          ) : (
-            <Space direction="vertical" size={12}>
-              <Text type="secondary">绑定后可使用企业微信扫码登录此账号</Text>
-              <Button
-                onClick={handleBind}
-                style={{ background: '#07c160', borderColor: '#07c160', color: '#fff' }}
-              >
-                绑定企业微信
-              </Button>
-            </Space>
-          )}
+            <Button type="primary" htmlType="submit" loading={changingPassword}>
+              修改密码
+            </Button>
+          </Form>
         </Card>
-      )}
-    </AppCard>
+
+        <Card title="登录会话" size="small" style={{ maxWidth: 400, marginTop: 16 }}>
+          <Space direction="vertical">
+            <Text type="secondary">撤销此前签发的登录凭证，仅当前设备获得新会话。修改密码则会退出所有设备。</Text>
+            <Button onClick={revokeOtherSessions}>退出其他设备</Button>
+          </Space>
+        </Card>
+
+        {/* TODO: 企业微信绑定暂时屏蔽，等可信IP配置完成后恢复 */}
+        {/* eslint-disable-next-line no-constant-binary-expression -- Keep enterprise binding disabled pending real OAuth acceptance. */}
+        {false && wxConfig?.configured && (
+          <Card title="企业微信绑定" size="small" style={{ maxWidth: 400, marginTop: 16 }}>
+            {bindStatus?.bound ? (
+              <Space direction="vertical" size={12}>
+                <div>
+                  <Text type="secondary">已绑定：</Text>
+                  <Tag color="green" style={{ marginLeft: 8 }}>{bindStatus?.wxWorkName}</Tag>
+                </div>
+                <Button
+                  danger
+                  onClick={() => unbindMutation.mutate()}
+                  loading={unbindMutation.isPending}
+                >
+                  解除绑定
+                </Button>
+              </Space>
+            ) : (
+              <Space direction="vertical" size={12}>
+                <Text type="secondary">绑定后可使用企业微信扫码登录此账号</Text>
+                <Button
+                  onClick={handleBind}
+                  style={{ background: '#07c160', borderColor: '#07c160', color: '#fff' }}
+                >
+                  绑定企业微信
+                </Button>
+              </Space>
+            )}
+          </Card>
+        )}
+      </AppCard>
+    </>
   );
 }

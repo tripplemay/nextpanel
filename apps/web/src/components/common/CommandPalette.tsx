@@ -29,6 +29,7 @@ const pageItems: PaletteItem[] = [
   { key: 'p-nodes-v2', title: '节点拓扑', group: '页面', icon: <FileTextOutlined />, path: '/nodes-v2' },
   { key: 'p-external', title: '外部节点', group: '页面', icon: <FileTextOutlined />, path: '/external-nodes' },
   { key: 'p-subs', title: '订阅管理', group: '页面', icon: <FileTextOutlined />, path: '/subscriptions' },
+  { key: 'p-usage', title: '使用观测', group: '页面', icon: <FileTextOutlined />, path: '/usage' },
   { key: 'p-recommends', title: '服务器推荐', group: '页面', icon: <FileTextOutlined />, path: '/recommends' },
   { key: 'p-audit', title: '审计日志', group: '页面', icon: <FileTextOutlined />, path: '/audit-logs' },
   { key: 'p-users', title: '用户管理', group: '页面', icon: <FileTextOutlined />, path: '/users' },

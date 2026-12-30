@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { App, Table, Tag, Typography, Select, Space, Spin, Empty, theme } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { auditApi, operationLogsApi } from '@/lib/api';
@@ -168,7 +168,9 @@ export default function AuditLogsPage() {
     staleTime: 5 * 60 * 1000,
   });
 
-  if (isError) message.error('加载审计日志失败');
+  useEffect(() => {
+    if (isError) void message.error('加载审计日志失败');
+  }, [isError, message]);
 
   const columns: ColumnType<AuditLog>[] = (isMobile
     ? [
@@ -217,7 +219,7 @@ export default function AuditLogsPage() {
   const rowExpandable = (record: AuditLog) => hasDiff(record) || hasSshLog(record);
 
   return (
-    <AppCard>
+    <>
       <PageHeader
         title="审计日志"
         extra={
@@ -233,41 +235,43 @@ export default function AuditLogsPage() {
           />
         }
       />
-      {isLoading && !data ? (
-        <TableSkeleton />
-      ) : (
-        <Table<AuditLog>
-          rowKey="id"
-          loading={isLoading}
-          dataSource={data?.data}
-          columns={columns}
-          scroll={{ x: 'max-content' }}
-          expandable={{
-            expandedRowRender: (record) => <ExpandedRowContent record={record} />,
-            rowExpandable,
-          }}
-          locale={{
-            emptyText: (
-              <EmptyState
-                title="暂无审计日志"
-                description={actionFilter ? '当前筛选条件下没有记录' : '还没有任何操作记录'}
-                actionLabel={actionFilter ? '清除筛选' : undefined}
-                onAction={actionFilter ? () => { setActionFilter(''); setPage(1); } : undefined}
-              />
-            ),
-          }}
-          pagination={{
-            current: page,
-            pageSize,
-            total: data?.total,
-            onChange: (p) => {
-              setPage(p);
-            },
-            showTotal: (total) => `共 ${total} 条`,
-          }}
-          size="middle"
-        />
-      )}
-    </AppCard>
+      <AppCard>
+        {isLoading && !data ? (
+          <TableSkeleton />
+        ) : (
+          <Table<AuditLog>
+            rowKey="id"
+            loading={isLoading}
+            dataSource={data?.data}
+            columns={columns}
+            scroll={{ x: 'max-content' }}
+            expandable={{
+              expandedRowRender: (record) => <ExpandedRowContent record={record} />,
+              rowExpandable,
+            }}
+            locale={{
+              emptyText: (
+                <EmptyState
+                  title="暂无审计日志"
+                  description={actionFilter ? '当前筛选条件下没有记录' : '还没有任何操作记录'}
+                  actionLabel={actionFilter ? '清除筛选' : undefined}
+                  onAction={actionFilter ? () => { setActionFilter(''); setPage(1); } : undefined}
+                />
+              ),
+            }}
+            pagination={{
+              current: page,
+              pageSize,
+              total: data?.total,
+              onChange: (p) => {
+                setPage(p);
+              },
+              showTotal: (total) => `共 ${total} 条`,
+            }}
+            size="middle"
+          />
+        )}
+      </AppCard>
+    </>
   );
 }

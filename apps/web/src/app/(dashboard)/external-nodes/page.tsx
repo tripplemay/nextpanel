@@ -238,34 +238,36 @@ export default function ExternalNodesPage() {
     : allExternalColumns;
 
   return (
-    <AppCard>
-      {credentialNode && <CredentialDialog key={credentialNode.id} node={credentialNode} onClose={closeCredentials} />}
+    <>
       <style>{STATUS_DOT_CSS}</style>
       <PageHeader
         title="外部节点"
         addLabel="导入节点"
         onAdd={() => setImportOpen(true)}
       />
+      <AppCard>
+        {isLoading ? (
+          <TableSkeleton rows={6} />
+        ) : data.length === 0 ? (
+          <EmptyState
+            title="暂无外部节点"
+            description="导入订阅链接或节点 URI，将第三方节点纳入统一管理与连通性测试"
+            actionLabel="导入节点"
+            onAction={() => setImportOpen(true)}
+          />
+        ) : (
+          <Table
+            rowKey="id"
+            size="middle"
+            dataSource={data}
+            columns={columns}
+            scroll={{ x: 'max-content' }}
+            pagination={{ showTotal: (total) => `共 ${total} 条` }}
+          />
+        )}
+      </AppCard>
 
-      {isLoading ? (
-        <TableSkeleton rows={6} />
-      ) : data.length === 0 ? (
-        <EmptyState
-          title="暂无外部节点"
-          description="导入订阅链接或节点 URI，将第三方节点纳入统一管理与连通性测试"
-          actionLabel="导入节点"
-          onAction={() => setImportOpen(true)}
-        />
-      ) : (
-        <Table
-          rowKey="id"
-          size="middle"
-          dataSource={data}
-          columns={columns}
-          scroll={{ x: 'max-content' }}
-          pagination={{ showTotal: (total) => `共 ${total} 条` }}
-        />
-      )}
+      {credentialNode && <CredentialDialog key={credentialNode.id} node={credentialNode} onClose={closeCredentials} />}
 
       <Modal
         open={importOpen}
@@ -315,6 +317,6 @@ export default function ExternalNodesPage() {
           autoFocus
         />
       </Modal>
-    </AppCard>
+    </>
   );
 }
