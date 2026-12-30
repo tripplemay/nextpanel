@@ -448,6 +448,17 @@
   }
 }
 
+/* ========== Stage 6 ViewTransition 交叉淡入（零缩放/零 WebGL 变形） ========== */
+::view-transition-group(.np-vt-view) {
+  animation-duration: 0s;
+}
+
+::view-transition-old(.np-vt-view),
+::view-transition-new(.np-vt-view) {
+  animation-duration: 160ms;
+  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
 /* ========== 无障碍降级 ========== */
 @media (prefers-reduced-motion: reduce) {
   .np-page-enter {

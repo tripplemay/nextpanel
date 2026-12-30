@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState, useEffect } from 'react';
+import { useMemo, useRef, useState, useEffect, startTransition, ViewTransition } from 'react';
 import dynamic from 'next/dynamic';
 import { toast } from 'sonner';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -289,8 +289,10 @@ export default function ServersPage() {
   });
 
   const switchView = (mode: ViewMode) => {
-    setViewMode(mode);
     localStorage.setItem('servers_view_mode', mode);
+    startTransition(() => {
+      setViewMode(mode);
+    });
   };
 
   // 批量选择
@@ -1072,40 +1074,46 @@ export default function ServersPage() {
           actionLabel={hasActiveFilter ? undefined : '新增服务器'}
           onAction={hasActiveFilter ? undefined : handleAddServer}
         />
-      ) : viewMode === 'table' ? (
-        <DataTable<Server>
-          data={filteredData}
-          columns={columns}
-          getRowId={(s) => s.id}
-          pageSize={10}
-          enableSorting
-          ariaLabel="服务器列表"
-          rowSelection={{
-            selectedIds: selectedRowKeys,
-            onChange: setSelectedRowKeys,
-          }}
-        />
-      ) : viewMode === 'card' ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filteredData.map((server) => (
-            <ServerCard
-              key={server.id}
-              server={server}
-              testingSsh={testingSshId === server.id || bulkTestingIds.has(server.id)}
-              onEdit={handleEdit}
-              onInstall={setInstallTarget}
-              onDelete={handleDelete}
-              onForceDelete={handleForceDelete}
-              onTestSsh={(s) => testSshMutation.mutate(s.id)}
-            />
-          ))}
-        </div>
       ) : (
-        <ServerGeoMap
-          servers={filteredData}
-          arcs={mapArcs}
-          onSelectServer={(s) => router.push(`/servers/${s.id}`)}
-        />
+        <ViewTransition key={viewMode} enter="np-vt-view" exit="np-vt-view" default="none">
+          <div className="min-w-0">
+            {viewMode === 'table' ? (
+              <DataTable<Server>
+                data={filteredData}
+                columns={columns}
+                getRowId={(s) => s.id}
+                pageSize={10}
+                enableSorting
+                ariaLabel="服务器列表"
+                rowSelection={{
+                  selectedIds: selectedRowKeys,
+                  onChange: setSelectedRowKeys,
+                }}
+              />
+            ) : viewMode === 'card' ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {filteredData.map((server) => (
+                  <ServerCard
+                    key={server.id}
+                    server={server}
+                    testingSsh={testingSshId === server.id || bulkTestingIds.has(server.id)}
+                    onEdit={handleEdit}
+                    onInstall={setInstallTarget}
+                    onDelete={handleDelete}
+                    onForceDelete={handleForceDelete}
+                    onTestSsh={(s) => testSshMutation.mutate(s.id)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <ServerGeoMap
+                servers={filteredData}
+                arcs={mapArcs}
+                onSelectServer={(s) => router.push(`/servers/${s.id}`)}
+              />
+            )}
+          </div>
+        </ViewTransition>
       )}
 
       <ServerFormModal
