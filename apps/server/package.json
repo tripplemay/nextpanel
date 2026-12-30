@@ -48,7 +48,7 @@
     ],
     "testEnvironment": "node",
     "moduleNameMapper": {
-      "@nextpannel/shared": "<rootDir>/../../packages/shared/src/index.ts"
+      "@nextpannel/shared": "<rootDir>/../../../packages/shared/src/index.ts"
     }
   },
   "prisma": {

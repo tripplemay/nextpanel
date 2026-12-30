@@ -926,8 +926,8 @@ export class NodesService {
       exitPort: true,
       exitType: true,
       socksExitName: true,
-      exitServer: { select: { id: true, name: true, ip: true } },
-      server: { select: { id: true, name: true, ip: true, tags: true, autoTags: true } },
+      exitServer: { select: { id: true, name: true, ip: true, region: true, countryCode: true } },
+      server: { select: { id: true, name: true, ip: true, region: true, countryCode: true, tags: true, autoTags: true } },
     } as const;
   }
 }

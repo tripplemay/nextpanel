@@ -8,6 +8,7 @@ import ServerTagList from '@/components/servers/ServerTagList';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { nodesApi, serversApi } from '@/lib/api';
 import NodePresetModal from '@/components/nodes/NodePresetModal';
+import BatchRenameModal from '@/components/nodes/BatchRenameModal';
 import NodePort from '@/components/nodes/NodePort';
 import PageHeader from '@/components/common/PageHeader';
 import StatusTag from '@/components/common/StatusTag';
@@ -87,6 +88,7 @@ export default function NodesPage() {
   // Modals
   const [presetModalOpen, setPresetModalOpen] = useState(false);
   const [presetServerId, setPresetServerId] = useState<string | undefined>(undefined);
+  const [batchRenameOpen, setBatchRenameOpen] = useState(false);
 
   // Collapse state: track collapsed server IDs
   const [collapsedIds, setCollapsedIds] = useState<string[]>([]);
@@ -373,15 +375,25 @@ export default function NodesPage() {
     : columns;
 
   const batchTestButton = (
-    <Button
-      icon={<ApiOutlined />}
-      aria-label={batchTesting ? '停止接收测试结果' : '批量测试'}
-      onClick={() => void nodeActions.startBatchTest()}
-    >
-      {!isMobile && (batchTesting && batchProgress
-        ? `停止接收 ${batchProgress.done}/${batchProgress.total}`
-        : '批量测试')}
-    </Button>
+    <Space size={8}>
+      <Button
+        icon={<EditOutlined />}
+        aria-label="批量重命名"
+        disabled={nodes.length === 0}
+        onClick={() => setBatchRenameOpen(true)}
+      >
+        {!isMobile && '批量重命名'}
+      </Button>
+      <Button
+        icon={<ApiOutlined />}
+        aria-label={batchTesting ? '停止接收测试结果' : '批量测试'}
+        onClick={() => void nodeActions.startBatchTest()}
+      >
+        {!isMobile && (batchTesting && batchProgress
+          ? `停止接收 ${batchProgress.done}/${batchProgress.total}`
+          : '批量测试')}
+      </Button>
+    </Space>
   );
 
   const collapseItems = groups.map(({ server, nodes: serverNodes }) => ({
@@ -641,6 +653,13 @@ export default function NodesPage() {
           nodeActions.openDeploy(node);
         }}
         defaultServerId={presetServerId}
+      />
+
+      <BatchRenameModal
+        open={batchRenameOpen}
+        nodes={nodes}
+        servers={servers ?? []}
+        onClose={() => setBatchRenameOpen(false)}
       />
 
       {nodeActions.modals}

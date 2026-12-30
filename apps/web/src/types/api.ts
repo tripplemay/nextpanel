@@ -247,7 +247,7 @@ export interface Server {
 export interface Node {
   id: string;
   serverId: string;
-  server?: Pick<Server, 'id' | 'name' | 'ip' | 'tags' | 'autoTags'>;
+  server?: Pick<Server, 'id' | 'name' | 'ip' | 'tags' | 'autoTags'> & Partial<Pick<Server, 'region' | 'countryCode'>>;
   name: string;
   protocol: string;
   implementation: string | null;
@@ -276,7 +276,7 @@ export interface Node {
   exitPort: number | null;
   exitType: 'MANAGED_SERVER' | 'SOCKS5' | null;
   socksExitName: string | null;
-  exitServer?: Pick<Server, 'id' | 'name' | 'ip'> | null;
+  exitServer?: (Pick<Server, 'id' | 'name' | 'ip'> & Partial<Pick<Server, 'region' | 'countryCode'>>) | null;
   createdAt: string;
   updatedAt: string;
 }

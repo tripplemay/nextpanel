@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { App, Input, Modal, Select } from 'antd';
+import { App, Button, Input, Modal, Select, Space, Tooltip } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
+import { buildSuggestedNodeName } from '@nextpannel/shared';
 import { nodesApi } from '@/lib/api';
 import { streamSse } from '@/lib/sse';
 import { useDeployStream } from '@/hooks/useDeployStream';
@@ -11,7 +13,7 @@ import DeployDrawer from '@/components/nodes/DeployDrawer';
 import NodeShareModal from '@/components/nodes/NodeShareModal';
 import DeployLogModal from '@/components/nodes/DeployLogModal';
 import NodeFormModal from '@/components/nodes/NodeFormModal';
-import type { ConnectivityResult, Node } from '@/types/api';
+import type { ConnectivityResult, Node, Server } from '@/types/api';
 
 interface UseNodeActionsOptions {
   nodes: Node[];
@@ -276,6 +278,38 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
     }
   }, [renameMutation, renameNode, renameValue]);
 
+  const applySuggestedRename = useCallback(() => {
+    if (!renameNode) return;
+    const cachedServers = qc.getQueryData<Server[]>(['servers']) ?? [];
+    const entryFallback = cachedServers.find((s) => s.id === renameNode.serverId);
+    const mergedEntry = renameNode.server || entryFallback ? {
+      name: renameNode.server?.name ?? entryFallback?.name,
+      region: renameNode.server?.region ?? entryFallback?.region,
+      countryCode: renameNode.server?.countryCode ?? entryFallback?.countryCode,
+    } : undefined;
+    const exitFallback = renameNode.exitServerId
+      ? cachedServers.find((s) => s.id === renameNode.exitServerId)
+      : undefined;
+    const mergedExit = renameNode.exitServer || exitFallback ? {
+      name: renameNode.exitServer?.name ?? exitFallback?.name,
+      region: renameNode.exitServer?.region ?? exitFallback?.region,
+      countryCode: renameNode.exitServer?.countryCode ?? exitFallback?.countryCode,
+    } : undefined;
+    const cachedCreds = qc.getQueryData<Record<string, string>>(['node-credentials', renameNode.id]);
+    const suggested = buildSuggestedNodeName({
+      server: mergedEntry,
+      exitType: renameNode.exitType,
+      exitServer: mergedExit,
+      socksExitName: renameNode.socksExitName,
+      protocol: renameNode.protocol,
+      transport: renameNode.transport,
+      tls: renameNode.tls,
+      xhttpAlpn: cachedCreds?.xhttpAlpn,
+      existingNames: nodes.filter((n) => n.id !== renameNode.id).map((n) => n.name),
+    });
+    if (suggested) setRenameValue(suggested);
+  }, [qc, renameNode, nodes]);
+
   const modals = (
     <>
       <NodeFormModal open={!!xhttpNode} initialValues={xhttpNode as unknown as Record<string, unknown> | null}
@@ -291,15 +325,23 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
         title="重命名节点"
         onCancel={() => setRenameNode(null)}
         onOk={submitRename}
+        okButtonProps={{ disabled: !renameValue.trim() }}
         confirmLoading={renameMutation.isPending}
       >
-        <Input
-          value={renameValue}
-          onChange={(e) => setRenameValue(e.target.value)}
-          onPressEnter={submitRename}
-          placeholder="节点名称"
-          style={{ marginTop: 8 }}
-        />
+        <Space.Compact style={{ width: '100%', marginTop: 8 }}>
+          <Input
+            value={renameValue}
+            maxLength={128}
+            onChange={(e) => setRenameValue(e.target.value)}
+            onPressEnter={submitRename}
+            placeholder="节点名称"
+          />
+          <Tooltip title="按地区、链式出口与协议生成名称">
+            <Button icon={<ReloadOutlined />} onClick={applySuggestedRename}>
+              按规则生成
+            </Button>
+          </Tooltip>
+        </Space.Compact>
       </Modal>
 
       <Modal
