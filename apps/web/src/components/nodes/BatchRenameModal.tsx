@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   App,
@@ -58,6 +58,7 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [rowStates, setRowStates] = useState<Record<string, RowState>>({});
   const [submitting, setSubmitting] = useState(false);
+  const wasOpenRef = useRef(false);
 
   const buildCurrentPlan = useCallback(() => {
     const serverById = new Map(servers.map((server) => [server.id, server]));
@@ -96,7 +97,12 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
   }, [nodes, servers, qc]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     const initialPlan = buildCurrentPlan();
     const initialDrafts: Record<string, string> = {};
     for (const item of initialPlan) {
