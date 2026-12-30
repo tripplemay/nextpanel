@@ -139,10 +139,10 @@ function NodeRow({
 
       {/* 流量双轨 + 延迟 */}
       <div className={styles.panelTrafficRow}>
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="min-w-0 flex-1">
           {hasStats ? (
             <>
-              <div style={{ marginBottom: 4 }}>
+              <div className="mb-1 truncate">
                 ↑ {formatBytes(up)} · ↓ {formatBytes(down)}
               </div>
               <SplitBar
@@ -158,29 +158,31 @@ function NodeRow({
             <span style={{ color: 'var(--np-text-muted)' }}>无流量统计</span>
           )}
         </div>
-        {isTesting ? (
-          <StatusDotLabel tone="info" label="测试中" pulse />
-        ) : sessionResult ? (
-          sessionResult.reachable ? (
-            <LatencyBar ms={sessionResult.latency} maxMs={250} />
-          ) : (
-            <StatusDotLabel tone="error" label="失败" />
-          )
-        ) : !node.lastTestedAt ? (
-          <span style={{ color: 'var(--np-text-muted)' }}>未测试</span>
-        ) : node.lastReachable ? (
-          <Tooltip title={formatTimeAgo(node.lastTestedAt)}>
-            <span>
-              <LatencyBar ms={node.lastLatency} maxMs={250} />
-            </span>
-          </Tooltip>
-        ) : (
-          <Tooltip title={formatTimeAgo(node.lastTestedAt)}>
-            <span>
+        <div className="shrink-0 whitespace-nowrap">
+          {isTesting ? (
+            <StatusDotLabel tone="info" label="测试中" pulse />
+          ) : sessionResult ? (
+            sessionResult.reachable ? (
+              <LatencyBar ms={sessionResult.latency} maxMs={250} className="whitespace-nowrap" />
+            ) : (
               <StatusDotLabel tone="error" label="失败" />
-            </span>
-          </Tooltip>
-        )}
+            )
+          ) : !node.lastTestedAt ? (
+            <span style={{ color: 'var(--np-text-muted)' }}>未测试</span>
+          ) : node.lastReachable ? (
+            <Tooltip title={formatTimeAgo(node.lastTestedAt)}>
+              <span className="inline-flex">
+                <LatencyBar ms={node.lastLatency} maxMs={250} className="whitespace-nowrap" />
+              </span>
+            </Tooltip>
+          ) : (
+            <Tooltip title={formatTimeAgo(node.lastTestedAt)}>
+              <span>
+                <StatusDotLabel tone="error" label="失败" />
+              </span>
+            </Tooltip>
+          )}
+        </div>
       </div>
 
       {/* 3 个核心操作 + ⋯ 溢出菜单（取代原 9 个挤成一排的图标按钮） */}
@@ -289,12 +291,20 @@ export default function TopologyInspectorPanel({
       <>
         <div className={styles.panelTopbar}>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--np-text-primary)' }}>
-              链式链路
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--np-text-secondary)', marginTop: 2 }}>
-              {edge.data.entryServer.name} → {edge.data.exitServer.name}
-            </div>
+            {isMobile ? (
+              <Dialog.Title style={{ margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--np-text-primary)' }}>
+                链式链路：{edge.data.entryServer.name} → {edge.data.exitServer.name}
+              </Dialog.Title>
+            ) : (
+              <>
+                <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--np-text-primary)' }}>
+                  链式链路
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--np-text-secondary)', marginTop: 2 }}>
+                  {edge.data.entryServer.name} → {edge.data.exitServer.name}
+                </div>
+              </>
+            )}
           </div>
           <Button
             size="small"
@@ -330,9 +340,15 @@ export default function TopologyInspectorPanel({
                   aria-hidden="true"
                 />
               )}
-              <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--np-text-primary)' }}>
-                {server.name}
-              </span>
+              {isMobile ? (
+                <Dialog.Title style={{ margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--np-text-primary)' }}>
+                  {server.name}
+                </Dialog.Title>
+              ) : (
+                <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--np-text-primary)' }}>
+                  {server.name}
+                </span>
+              )}
             </div>
             <div
               style={{
