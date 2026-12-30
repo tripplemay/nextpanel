@@ -33,20 +33,24 @@ function hourKey(ts: number): number {
 
 interface ChartPoint {
   ts: number;
+  tsKey: string;
   label: string;
   fullTime: string;
-  upBytes: number;
-  downBytes: number;
-  totalBytes: number;
+  hasRecord: boolean;
+  upBytes: number | null;
+  downBytes: number | null;
+  totalBytes: number | null;
 }
 
 interface CustomTooltipProps {
   active?: boolean;
+  label?: string | number;
   payload?: { payload?: ChartPoint }[];
+  slotByKey: Map<string, ChartPoint>;
 }
 
-function HistoryTooltip({ active, payload }: CustomTooltipProps) {
-  const point = payload?.[0]?.payload;
+function HistoryTooltip({ active, label, payload, slotByKey }: CustomTooltipProps) {
+  const point = payload?.[0]?.payload ?? (label != null ? slotByKey.get(String(label)) : undefined);
   if (!active || !point) return null;
   return (
     <div
@@ -56,26 +60,32 @@ function HistoryTooltip({ active, payload }: CustomTooltipProps) {
       <div className="mb-1.5 font-mono text-[11.5px] text-[var(--np-text-muted)] tabular-nums">
         {point.fullTime}
       </div>
-      <div className="flex flex-col gap-1 tabular-nums">
-        <div className="flex items-center justify-between gap-5">
-          <span className="inline-flex items-center gap-1.5 text-[var(--np-text-secondary)]">
-            <span className="inline-block size-2 rounded-full bg-[var(--chart-1)]" aria-hidden="true" />
-            下载
-          </span>
-          <span className="font-mono font-medium text-[var(--np-text-primary)]">{formatBytes(point.downBytes)}</span>
+      {!point.hasRecord ? (
+        <div className="text-[12px] text-[var(--np-text-secondary)]">
+          无已观测记录（不代表零流量）
         </div>
-        <div className="flex items-center justify-between gap-5">
-          <span className="inline-flex items-center gap-1.5 text-[var(--np-text-secondary)]">
-            <span className="inline-block size-2 rounded-full bg-[var(--chart-2)]" aria-hidden="true" />
-            上传
-          </span>
-          <span className="font-mono font-medium text-[var(--np-text-primary)]">{formatBytes(point.upBytes)}</span>
+      ) : (
+        <div className="flex flex-col gap-1 tabular-nums">
+          <div className="flex items-center justify-between gap-5">
+            <span className="inline-flex items-center gap-1.5 text-[var(--np-text-secondary)]">
+              <span className="inline-block size-2 rounded-full bg-[var(--chart-1)]" aria-hidden="true" />
+              下载
+            </span>
+            <span className="font-mono font-medium text-[var(--np-text-primary)]">{formatBytes(point.downBytes ?? 0)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-5">
+            <span className="inline-flex items-center gap-1.5 text-[var(--np-text-secondary)]">
+              <span className="inline-block size-2 rounded-full bg-[var(--chart-2)]" aria-hidden="true" />
+              上传
+            </span>
+            <span className="font-mono font-medium text-[var(--np-text-primary)]">{formatBytes(point.upBytes ?? 0)}</span>
+          </div>
+          <div className="mt-0.5 flex items-center justify-between gap-5 border-t border-[var(--np-border-subtle)] pt-1">
+            <span className="text-[var(--np-text-muted)]">合计</span>
+            <span className="font-mono font-medium text-[var(--np-text-primary)]">{formatBytes(point.totalBytes ?? 0)}</span>
+          </div>
         </div>
-        <div className="mt-0.5 flex items-center justify-between gap-5 border-t border-[var(--np-border-subtle)] pt-1">
-          <span className="text-[var(--np-text-muted)]">合计</span>
-          <span className="font-mono font-medium text-[var(--np-text-primary)]">{formatBytes(point.totalBytes)}</span>
-        </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -88,36 +98,51 @@ export default function UsageHistory({ id }: { id: string }) {
     staleTime: 60_000,
   });
 
-  const points = useMemo<ChartPoint[]>(() => {
+  const { hourlySeries, slotByKey, heatmap } = useMemo(() => {
     const raw = query.data ?? [];
-    return [...raw]
-      .map((p) => {
-        const ts = Date.parse(p.timestamp);
-        const upBytes = safeBytes(p.upBytes);
-        const downBytes = safeBytes(p.downBytes);
-        return {
-          ts: Number.isFinite(ts) ? ts : 0,
-          label: Number.isFinite(ts)
-            ? new Date(ts).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', hour12: false })
-            : p.timestamp,
-          fullTime: Number.isFinite(ts)
-            ? new Date(ts).toLocaleString('zh-CN', { hour12: false })
-            : p.timestamp,
-          upBytes,
-          downBytes,
-          totalBytes: upBytes + downBytes,
-        };
-      })
-      .sort((a, b) => a.ts - b.ts);
-  }, [query.data]);
-
-  const heatmap = useMemo(() => {
-    const bucket = new Map<number, ChartPoint>();
+    const bucket = new Map<number, { upBytes: number; downBytes: number; totalBytes: number }>();
     let maxTotal = 0;
-    for (const p of points) {
-      if (!p.ts) continue;
-      bucket.set(hourKey(p.ts), p);
-      if (p.totalBytes > maxTotal) maxTotal = p.totalBytes;
+    let maxPointHour = 0;
+
+    for (const p of raw) {
+      const parsed = Date.parse(p.timestamp);
+      if (!Number.isFinite(parsed)) continue;
+      const hk = hourKey(parsed);
+      const upBytes = safeBytes(p.upBytes);
+      const downBytes = safeBytes(p.downBytes);
+      const prev = bucket.get(hk);
+      const merged = prev
+        ? {
+            upBytes: prev.upBytes + upBytes,
+            downBytes: prev.downBytes + downBytes,
+            totalBytes: prev.totalBytes + upBytes + downBytes,
+          }
+        : { upBytes, downBytes, totalBytes: upBytes + downBytes };
+      bucket.set(hk, merged);
+      if (merged.totalBytes > maxTotal) maxTotal = merged.totalBytes;
+      if (hk > maxPointHour) maxPointHour = hk;
+    }
+
+    const endHour = Math.max(hourKey(Date.now()), maxPointHour);
+    const startHour = endHour - 167 * 3600_000;
+    const series: ChartPoint[] = [];
+    const byKey = new Map<string, ChartPoint>();
+
+    for (let ts = startHour; ts <= endHour; ts += 3600_000) {
+      const rec = bucket.get(ts);
+      const tsKey = String(ts);
+      const slot: ChartPoint = {
+        ts,
+        tsKey,
+        label: new Date(ts).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }),
+        fullTime: new Date(ts).toLocaleString('zh-CN', { hour12: false }),
+        hasRecord: rec !== undefined,
+        upBytes: rec ? rec.upBytes : null,
+        downBytes: rec ? rec.downBytes : null,
+        totalBytes: rec ? rec.totalBytes : null,
+      };
+      series.push(slot);
+      byKey.set(tsKey, slot);
     }
 
     const nowDate = new Date();
@@ -134,8 +159,8 @@ export default function UsageHistory({ id }: { id: string }) {
       return { dayStart, dayLabel, cells };
     });
 
-    return { days, maxTotal };
-  }, [points]);
+    return { hourlySeries: series, slotByKey: byKey, heatmap: { days, maxTotal } };
+  }, [query.data]);
 
   if (query.isLoading) return <Skeleton active paragraph={{ rows: 4 }} />;
   if (query.isError) return <Alert type="error" showIcon message="趋势暂时不可用" action={<Button onClick={() => query.refetch()}>重试</Button>} />;
@@ -212,11 +237,12 @@ export default function UsageHistory({ id }: { id: string }) {
           </div>
           <div style={{ width: '100%', height: 220 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={points} margin={{ top: 6, right: 8, left: 4, bottom: 2 }}>
+              <BarChart data={hourlySeries} barCategoryGap="12%" margin={{ top: 6, right: 8, left: 4, bottom: 2 }}>
                 <CartesianGrid vertical={false} stroke="var(--np-border-subtle)" strokeDasharray="3 4" />
                 <XAxis
-                  dataKey="label"
-                  minTickGap={36}
+                  dataKey="tsKey"
+                  tickFormatter={(value: string) => slotByKey.get(value)?.label ?? ''}
+                  minTickGap={42}
                   tick={{ fontSize: 11, fill: 'var(--np-text-muted)' }}
                   axisLine={{ stroke: 'var(--np-border-default)' }}
                   tickLine={false}
@@ -228,9 +254,12 @@ export default function UsageHistory({ id }: { id: string }) {
                   axisLine={false}
                   tickLine={false}
                 />
-                <Tooltip content={<HistoryTooltip />} cursor={{ fill: 'var(--np-bg-surface-2)', opacity: 0.6 }} />
-                <Bar dataKey="downBytes" stackId="traffic" fill="var(--chart-1)" maxBarSize={18} isAnimationActive={false} />
-                <Bar dataKey="upBytes" stackId="traffic" fill="var(--chart-2)" radius={[3, 3, 0, 0]} maxBarSize={18} isAnimationActive={false} />
+                <Tooltip
+                  content={<HistoryTooltip slotByKey={slotByKey} />}
+                  cursor={{ fill: 'var(--np-bg-surface-2)', opacity: 0.6 }}
+                />
+                <Bar dataKey="downBytes" stackId="traffic" fill="var(--chart-1)" maxBarSize={14} isAnimationActive={false} />
+                <Bar dataKey="upBytes" stackId="traffic" fill="var(--chart-2)" radius={[2, 2, 0, 0]} maxBarSize={14} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
