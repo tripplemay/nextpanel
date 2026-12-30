@@ -47,6 +47,7 @@
   --np-text-primary: #12161d;
   --np-text-secondary: #4b5059;
   --np-text-muted: #636870;
+  --np-selection: rgba(1, 98, 212, 0.22);
 
   /* 品牌主色（钴蓝，与在线翡翠绿区分） */
   --np-accent: #0162d4;
@@ -99,6 +100,7 @@
   --np-text-primary: #ebedf0;
   --np-text-secondary: #aaaeb6;
   --np-text-muted: #83888f;
+  --np-selection: rgba(76, 145, 245, 0.3);
 
   /* 品牌主色 */
   --np-accent: #4c91f5;
@@ -213,17 +215,13 @@
 
   /* body 背景跟随主题（内联脚本在首绘前写入 data-theme，保证暗色用户无白闪） */
   body {
-    background: #fafafa;
+    background: var(--np-bg-canvas);
     color: var(--np-text-primary);
     font-family: var(--font-sans);
     font-feature-settings: "cv01" 1, "ss03" 1, "tnum" 1;
     font-variant-numeric: tabular-nums;
     text-autospace: normal;
     transition: background-color 0.2s ease;
-  }
-
-  :root[data-theme='dark'] body {
-    background: #0a0a0b;
   }
 
   code,
@@ -236,7 +234,7 @@
   }
 
   ::selection {
-    background: rgba(22, 119, 255, 0.25);
+    background: var(--np-selection);
   }
 
   /* 细滚动条，暗色下自动反色 */
@@ -306,7 +304,7 @@
     bottom: 22%;
     width: 3px;
     border-radius: 2px;
-    background: #1677ff;
+    background: var(--np-accent);
   }
 
   /* 侧边栏分组标题（管理员分组）字号收紧 */
@@ -349,6 +347,143 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+
+  /* ========== Stage 1 微原子（纯 CSS / <1 KB SVG） ========== */
+  @keyframes np-status-pulse {
+    0%, 100% {
+      transform: scale(1);
+      opacity: 0.55;
+    }
+    50% {
+      transform: scale(2.1);
+      opacity: 0;
+    }
+  }
+
+  .np-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--np-text-secondary);
+    white-space: nowrap;
+    vertical-align: middle;
+  }
+
+  .np-status--pill {
+    padding: 2px 8px;
+    border-radius: 9999px;
+    background: var(--np-bg-surface-2);
+    border: 1px solid var(--np-border-subtle);
+    color: var(--np-text-primary);
+    font-weight: 500;
+  }
+
+  .np-status-dot {
+    position: relative;
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    flex-shrink: 0;
+  }
+
+  .np-status-dot--pulse::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    background: inherit;
+    animation: np-status-pulse 1.5s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+  }
+
+  .np-ring {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .np-ring-track {
+    stroke: var(--np-border-default);
+  }
+
+  .np-ring-fill {
+    transition: stroke-dashoffset 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .np-split-bar {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    gap: 2px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--np-bg-surface-2);
+  }
+
+  .np-split-seg {
+    height: 100%;
+    min-width: 2px;
+    transition: width 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .np-latency-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-autospace: no-autospace;
+  }
+
+  .np-latency-track {
+    width: 48px;
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--np-bg-surface-2);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .np-latency-fill {
+    height: 100%;
+    border-radius: 9999px;
+    transition: width 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .np-tracker {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+  }
+
+  .np-tracker-cell {
+    flex: 1;
+    min-width: 3px;
+    border-radius: 2px;
+    transition: opacity 120ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .np-tracker-cell:hover {
+    opacity: 0.78;
+  }
+
+  /* Sonner 发丝边框表面样式（100% 不透明 Surface-3） */
+  .np-toast {
+    background: var(--np-bg-surface-3) !important;
+    border: 1px solid var(--np-border-default) !important;
+    color: var(--np-text-primary) !important;
+    box-shadow: var(--np-shadow-overlay) !important;
+    border-radius: 8px !important;
+    font-family: var(--font-sans) !important;
+    font-size: 13px !important;
   }
 
   @media (max-width: 768px) {

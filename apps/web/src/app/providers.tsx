@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App, ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { useMemo, useState } from 'react';
+import { Toaster } from 'sonner';
 import { ThemeProvider, useThemeMode } from '@/theme/ThemeContext';
 import { buildAntdTheme } from '@/theme/antd-theme';
 
@@ -12,7 +13,15 @@ function ThemedConfigProvider({ children }: { children: React.ReactNode }) {
   const themeConfig = useMemo(() => buildAntdTheme(resolvedMode), [resolvedMode]);
   return (
     <ConfigProvider locale={zhCN} theme={themeConfig}>
-      <App>{children}</App>
+      <App>
+        {children}
+        <Toaster
+          theme={resolvedMode}
+          position="top-right"
+          closeButton
+          toastOptions={{ className: 'np-toast' }}
+        />
+      </App>
     </ConfigProvider>
   );
 }

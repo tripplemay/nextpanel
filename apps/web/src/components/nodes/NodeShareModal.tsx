@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { nodesApi } from '@/lib/api';
 import CopyButton from '@/components/common/CopyButton';
 import { useThemeTokens } from '@/theme/ThemeContext';
-import { statusColors } from '@/theme/semantic';
+import { solidStatusColors } from '@/theme/semantic';
 import type { Node } from '@/types/api';
 
 interface Props {
@@ -80,8 +80,8 @@ function HiddifyImportButton({ url }: { url: string }) {
         type="primary"
         size="large"
         style={{
-          background: statusColors.success,
-          borderColor: statusColors.success,
+          background: solidStatusColors.success,
+          borderColor: solidStatusColors.success,
           fontWeight: 500,
           padding: '0 32px',
           transform: hover ? 'translateY(-1px)' : 'none',

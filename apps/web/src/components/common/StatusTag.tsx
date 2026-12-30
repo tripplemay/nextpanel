@@ -1,23 +1,22 @@
 'use client';
 
-import { Tag } from 'antd';
-import { LoadingOutlined } from '@ant-design/icons';
+import { StatusDotLabel, type StatusTone } from '@/components/ui/atoms';
 
-const STATUS_COLOR: Record<string, string> = {
-  RUNNING: 'green',
-  STOPPED: 'orange',
-  ERROR: 'red',
-  INACTIVE: 'default',
-  ONLINE: 'green',
-  OFFLINE: 'red',
-  DELETING: 'processing',
-  UNKNOWN: 'default',
-  PENDING: 'gold',
-  COMPLETED: 'green',
-  FAILED: 'red',
-  DIRECT_ACCESS: 'default',
-  CDN_ACCESS: 'cyan',
-  ACCESS_UNCONFIRMED: 'default',
+const STATUS_TONE: Record<string, StatusTone> = {
+  RUNNING: 'online',
+  STOPPED: 'warn',
+  ERROR: 'error',
+  INACTIVE: 'idle',
+  ONLINE: 'online',
+  OFFLINE: 'error',
+  DELETING: 'info',
+  UNKNOWN: 'idle',
+  PENDING: 'warn',
+  COMPLETED: 'online',
+  FAILED: 'error',
+  DIRECT_ACCESS: 'idle',
+  CDN_ACCESS: 'info',
+  ACCESS_UNCONFIRMED: 'idle',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -49,11 +48,9 @@ export default function StatusTag({
   enabled = true,
   disabledLabel = '已禁用',
 }: StatusTagProps) {
-  const color = STATUS_COLOR[status] ?? 'default';
+  const tone: StatusTone = enabled ? (STATUS_TONE[status] ?? 'idle') : 'idle';
   const label = enabled ? (STATUS_LABEL[status] ?? status) : disabledLabel;
-  return (
-    <Tag color={color} icon={status === 'DELETING' ? <LoadingOutlined /> : undefined}>
-      {label}
-    </Tag>
-  );
+  // 脉冲动画仅用于进行中瞬态（删除中），常驻在线严禁闪烁
+  const pulse = enabled && status === 'DELETING';
+  return <StatusDotLabel tone={tone} label={label} pulse={pulse} pill />;
 }
