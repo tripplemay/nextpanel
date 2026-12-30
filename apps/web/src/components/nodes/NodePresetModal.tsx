@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Alert, App, Collapse, Modal, Form, Input, Select, Tag, Space, Radio, Segmented } from 'antd';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, App, Button, Collapse, Modal, Form, Input, Select, Tag, Space, Radio, Segmented, Tooltip } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { buildSuggestedNodeName } from '@nextpannel/shared';
 import { nodesApi, serversApi } from '@/lib/api';
 import StatusTag from '@/components/common/StatusTag';
-import type { CreateChainNodeDto, CreateNodeFromPresetDto, Node } from '@/types/api';
+import type { CreateChainNodeDto, CreateNodeFromPresetDto, Node, Server } from '@/types/api';
 import type { AxiosError } from 'axios';
 
 const { Option } = Select;
@@ -49,12 +51,16 @@ export default function NodePresetModal({
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm();
-  const selectedPreset = Form.useWatch('preset', form);
-  const xhttpMode = Form.useWatch('xhttpMode', form);
-  const isXhttpCdn = ['VLESS_XHTTP_TLS', 'VLESS_XHTTP_H3_TLS'].includes(selectedPreset);
+  const selectedPreset = Form.useWatch('preset', form) as string | undefined;
+  const xhttpMode = Form.useWatch('xhttpMode', form) as string | undefined;
+  const watchedEntryServerId = Form.useWatch('entryServerId', form) as string | undefined;
+  const watchedExitServerId = Form.useWatch('exitServerId', form) as string | undefined;
+  const watchedSocksUri = Form.useWatch('socksUri', form) as string | undefined;
+  const isXhttpCdn = !!selectedPreset && ['VLESS_XHTTP_TLS', 'VLESS_XHTTP_H3_TLS'].includes(selectedPreset);
   const [deployMode, setDeployMode] = useState<DeployMode>('direct');
   const [chainExitType, setChainExitType] = useState<ChainExitType>('MANAGED_SERVER');
   const [serverId, setServerId] = useState<string | undefined>(undefined);
+  const [isNameEdited, setIsNameEdited] = useState(false);
 
   const { data: presets } = useQuery({
     queryKey: ['node-presets'],
@@ -73,41 +79,62 @@ export default function NodePresetModal({
 
   const { data: servers } = useQuery({
     queryKey: ['servers'],
-    queryFn: () => serversApi.list().then((r) => r.data as { id: string; name: string }[]),
+    queryFn: () => serversApi.list().then((r) => r.data as Server[]),
     enabled: open,
   });
 
-  // For direct mode, use serverId; for chain mode, use entryServerId
-  const effectiveServerId = deployMode === 'direct' ? serverId : form.getFieldValue('entryServerId') as string | undefined;
+  // For direct mode, use serverId; for chain mode, watch entryServerId reactively
+  const effectiveServerId = deployMode === 'direct' ? serverId : (watchedEntryServerId ?? serverId);
 
-  const { data: serverNodes } = useQuery({
-    queryKey: ['nodes', effectiveServerId],
-    queryFn: () => nodesApi.list(effectiveServerId).then((r) => r.data),
+  const { data: allNodes } = useQuery({
+    queryKey: ['nodes'],
+    queryFn: () => nodesApi.list().then((r) => r.data),
     enabled: open && !!effectiveServerId,
+    staleTime: 2 * 60 * 1000,
   });
 
-  // 根据服务器名和已有节点序号自动生成节点名称
-  useEffect(() => {
-    const sid = deployMode === 'direct' ? serverId : form.getFieldValue('entryServerId') as string | undefined;
-    if (!sid || !servers || serverNodes === undefined) return;
-    const server = servers.find((s) => s.id === sid);
-    if (!server) return;
+  const selectedServer = useMemo(
+    () => servers?.find((s) => s.id === effectiveServerId),
+    [servers, effectiveServerId],
+  );
+  const selectedExitServer = useMemo(
+    () => (deployMode === 'chain' && chainExitType === 'MANAGED_SERVER'
+      ? servers?.find((s) => s.id === watchedExitServerId)
+      : undefined),
+    [servers, deployMode, chainExitType, watchedExitServerId],
+  );
 
-    const escaped = server.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pattern = new RegExp(`^${escaped}-(\\d+)$`);
-    const usedNumbers = new Set<number>();
-    for (const node of serverNodes) {
-      const match = node.name.match(pattern);
-      if (match) usedNumbers.add(Number(match[1]));
-    }
-    let n = 1;
-    while (usedNumbers.has(n)) n++;
-    form.setFieldsValue({ name: `${server.name}-${n}` });
-  }, [serverId, servers, serverNodes, form, deployMode]);
+  const computeSuggestedName = useCallback(() => {
+    if (!selectedServer) return '';
+    return buildSuggestedNodeName({
+      server: selectedServer,
+      deployMode,
+      exitType: deployMode === 'chain' ? chainExitType : null,
+      exitServer: selectedExitServer,
+      socksUri: deployMode === 'chain' && chainExitType === 'SOCKS5' ? watchedSocksUri : undefined,
+      preset: selectedPreset,
+      existingNames: allNodes?.map((node) => node.name) ?? [],
+    });
+  }, [selectedServer, deployMode, chainExitType, selectedExitServer, watchedSocksUri, selectedPreset, allNodes]);
+
+  // 根据服务器地区、链式出口与协议预设自动生成节点名称；用户手动修改后不再覆盖
+  useEffect(() => {
+    if (!open || isNameEdited || !selectedServer || allNodes === undefined) return;
+    const suggested = computeSuggestedName();
+    if (suggested) form.setFieldsValue({ name: suggested });
+  }, [open, isNameEdited, selectedServer, allNodes, computeSuggestedName, form]);
+
+  const handleRegenerateName = useCallback(() => {
+    const suggested = computeSuggestedName();
+    if (!suggested) return;
+    setIsNameEdited(false);
+    form.setFieldsValue({ name: suggested });
+  }, [computeSuggestedName, form]);
 
   useEffect(() => {
     if (open) {
       form.resetFields();
+      setIsNameEdited(false);
       setDeployMode(defaultDeployMode);
       setChainExitType('MANAGED_SERVER');
       const safeDefaultServerId = typeof defaultServerId === 'string' ? defaultServerId : undefined;
@@ -213,6 +240,7 @@ export default function NodePresetModal({
             disabled={lockDeployMode}
             onChange={(e) => {
               setDeployMode(e.target.value as DeployMode);
+              setIsNameEdited(false);
               form.resetFields(['serverId', 'entryServerId', 'exitServerId', 'socksUri', 'name']);
               setChainExitType('MANAGED_SERVER');
               setServerId(undefined);
@@ -261,7 +289,7 @@ export default function NodePresetModal({
               >
                 <Select placeholder="选择出口服务器">
                   {servers
-                    ?.filter((s) => s.id !== form.getFieldValue('entryServerId'))
+                    ?.filter((s) => s.id !== effectiveServerId)
                     .map((s) => <Option key={s.id} value={s.id}>{s.name}</Option>)}
                 </Select>
               </Form.Item>
@@ -359,9 +387,29 @@ export default function NodePresetModal({
         <Form.Item
           name="name"
           label="节点名称"
-          rules={[{ required: true, message: '请输入节点名称' }]}
+          extra="根据地区与协议自动生成，可随时修改"
+          rules={[
+            { required: true, message: '请输入节点名称' },
+            { max: 128, message: '节点名称不能超过 128 个字符' },
+          ]}
         >
-          <Input placeholder="选择服务器后自动生成" />
+          <Input
+            placeholder="选择服务器与协议后自动生成"
+            maxLength={128}
+            onChange={() => setIsNameEdited(true)}
+            suffix={
+              <Tooltip title="按当前地区与协议生成名称">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  aria-label="按规则重新生成节点名称"
+                  disabled={!selectedServer}
+                  onClick={handleRegenerateName}
+                />
+              </Tooltip>
+            }
+          />
         </Form.Item>
       </Form>
     </Modal>

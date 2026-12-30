@@ -30,6 +30,7 @@ import { CreateNodeDto } from './dto/create-node.dto';
 import { CreateNodeFromPresetDto } from './dto/create-node-from-preset.dto';
 import { CreateChainNodeDto } from './dto/create-chain-node.dto';
 import { UpdateNodeDto } from './dto/update-node.dto';
+import { RenameNodeDto } from './dto/rename-node.dto';
 import { PROTOCOL_PRESETS, SUPPORTED_PROTOCOLS } from './protocols/presets';
 import { isCfXhttpPreset } from './protocols/cf-xhttp';
 
@@ -179,10 +180,10 @@ export class NodesController {
   @ApiOperation({ summary: 'Rename a node (no redeploy)' })
   rename(
     @Param('id') id: string,
-    @Body('name') name: string,
+    @Body() dto: RenameNodeDto,
     @CurrentUser() user: { id: string },
   ) {
-    return this.nodesService.rename(id, name, user.id);
+    return this.nodesService.rename(id, dto.name, user.id);
   }
 
   @Patch(':id/toggle')

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   App,
   Alert,
@@ -13,9 +13,13 @@ import {
   Space,
   Switch,
   Divider,
+  Tooltip,
 } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { buildSuggestedNodeName } from '@nextpannel/shared';
 import { nodesApi, serversApi } from '@/lib/api';
+import type { Server } from '@/types/api';
 import type { AxiosError } from 'axios';
 
 const { Option } = Select;
@@ -73,6 +77,7 @@ export default function NodeFormModal({ open, initialValues, onClose, onSuccess 
 
   // serverId kept as plain React state to avoid circular-ref warnings on name-autofill
   const [serverId, setServerId] = useState<string | undefined>(undefined);
+  const [isNameEdited, setIsNameEdited] = useState(false);
 
   // Derived display flags
   const showUuid     = ['VMESS', 'VLESS'].includes(protocol ?? '');
@@ -92,8 +97,15 @@ export default function NodeFormModal({ open, initialValues, onClose, onSuccess 
 
   const { data: servers } = useQuery({
     queryKey: ['servers'],
-    queryFn: () => serversApi.list().then((r) => r.data as { id: string; name: string }[]),
+    queryFn: () => serversApi.list().then((r) => r.data as Server[]),
     enabled: open,
+  });
+
+  const { data: allNodes } = useQuery({
+    queryKey: ['nodes'],
+    queryFn: () => nodesApi.list().then((r) => r.data),
+    enabled: open && !isEdit && !!serverId,
+    staleTime: 2 * 60 * 1000,
   });
 
   const { data: serverNodes } = useQuery({
@@ -116,6 +128,7 @@ export default function NodeFormModal({ open, initialValues, onClose, onSuccess 
   useEffect(() => {
     if (open) {
       form.resetFields();
+      setIsNameEdited(false);
       if (initialValues) form.setFieldsValue(initialValues);
       setServerId(initialValues?.serverId as string | undefined);
     } else {
@@ -135,27 +148,28 @@ export default function NodeFormModal({ open, initialValues, onClose, onSuccess 
     });
   }, [credentials, open, form]);
 
+  const selectedServer = servers?.find((s) => s.id === serverId);
+
+  const computeSuggestedName = useCallback(() => {
+    if (!selectedServer) return '';
+    return buildSuggestedNodeName({
+      server: selectedServer,
+      protocol,
+      transport,
+      tls,
+      existingNames: (allNodes ?? serverNodes ?? []).map((node) => node.name),
+    });
+  }, [selectedServer, protocol, transport, tls, allNodes, serverNodes]);
+
   // Step A: compute suggested node name into plain React state (no form API)
   const [autoName, setAutoName] = useState<string | undefined>(undefined);
   useEffect(() => {
-    if (isEdit || !serverId || !servers || serverNodes === undefined) {
+    if (isEdit || isNameEdited || !selectedServer || (allNodes === undefined && serverNodes === undefined)) {
       setAutoName(undefined);
       return;
     }
-    const server = servers.find((s) => s.id === serverId);
-    if (!server) return;
-
-    const escaped = server.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pattern = new RegExp(`^${escaped}-(\\d+)$`);
-    const usedNumbers = new Set<number>();
-    for (const node of serverNodes) {
-      const match = node.name.match(pattern);
-      if (match) usedNumbers.add(Number(match[1]));
-    }
-    let n = 1;
-    while (usedNumbers.has(n)) n++;
-    setAutoName(`${server.name}-${n}`);
-  }, [serverId, serverNodes, servers, isEdit]);
+    setAutoName(computeSuggestedName());
+  }, [isEdit, isNameEdited, selectedServer, allNodes, serverNodes, computeSuggestedName]);
 
   // Step B: apply autoName using setFieldsValue (plural), which bypasses rc-field-form's
   // dispatch / triggerTimes counter entirely — no circular-reference warning possible.
@@ -165,6 +179,13 @@ export default function NodeFormModal({ open, initialValues, onClose, onSuccess 
       form.setFieldsValue({ name: autoName });
     }
   }, [autoName, form]);
+
+  const handleRegenerateName = useCallback(() => {
+    const suggested = computeSuggestedName();
+    if (!suggested) return;
+    setIsNameEdited(false);
+    form.setFieldsValue({ name: suggested });
+  }, [computeSuggestedName, form]);
 
   // ── Mutation ───────────────────────────────────────────────────────────────
 
@@ -327,8 +348,32 @@ export default function NodeFormModal({ open, initialValues, onClose, onSuccess 
           </Select>
         </Form.Item>
 
-        <Form.Item name="name" label="节点名称" rules={[{ required: true }]}>
-          <Input />
+        <Form.Item
+          name="name"
+          label="节点名称"
+          rules={[
+            { required: true, message: '请输入节点名称' },
+            { max: 128, message: '节点名称不能超过 128 个字符' },
+          ]}
+        >
+          <Input
+            maxLength={128}
+            onChange={() => {
+              if (!isEdit) setIsNameEdited(true);
+            }}
+            suffix={!isEdit ? (
+              <Tooltip title="按当前地区与协议生成名称">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  aria-label="按规则重新生成节点名称"
+                  disabled={!selectedServer}
+                  onClick={handleRegenerateName}
+                />
+              </Tooltip>
+            ) : undefined}
+          />
         </Form.Item>
 
         <Form.Item name="enabled" label="启用" valuePropName="checked">
