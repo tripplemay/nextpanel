@@ -75,12 +75,12 @@ with sync_playwright() as p:
         expect(notice).to_have_count(0)
 
         def select_preset(preset):
-            dialog.get_by_label('协议预设', exact=True).click()
-            option = page.get_by_role('option').filter(has_text=preset['label'])
+            option = dialog.get_by_role('radio').filter(has_text=preset['label'])
             expect(option).to_have_count(1)
             status = 'CDN 保护' if preset['accessMode'] == 'CDN' else '直连'
             expect(option.get_by_text(status, exact=True)).to_be_visible()
             option.click()
+            expect(option).to_be_checked()
             expect(notice.get_by_text(status, exact=True)).to_be_visible()
 
         for preset in presets:
@@ -128,10 +128,10 @@ with sync_playwright() as p:
             state['metadata'] = metadata
             dialog.get_by_role('button', name='Close', exact=True).click()
             dialog = open_modal()
-            dialog.get_by_label('协议预设', exact=True).click()
-            option = page.get_by_role('option').filter(has_text='VLESS + WS + TLS')
+            option = dialog.get_by_role('radio', name=re.compile(r'VLESS \+ WS \+ TLS'))
             expect(option.get_by_text('接入方式待确认', exact=True)).to_be_visible()
             option.click()
+            expect(option).to_be_checked()
             expect(notice).to_contain_text('接入方式待确认')
             expect(notice.get_by_text('CDN 保护', exact=True)).to_have_count(0)
             expect(notice.get_by_text('直连', exact=True)).to_have_count(0)

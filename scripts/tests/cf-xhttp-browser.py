@@ -116,18 +116,15 @@ with sync_playwright() as p:
                 print(page.url, page.locator('body').inner_text(), errors)
                 raise
             expect(dialog).to_be_visible()
-            page.get_by_label('协议预设', exact=True).click()
-            option = page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter(has_text='VLESS + XHTTP + TLS (CDN 试点)')
+            option = dialog.get_by_role('radio').filter(has_text='VLESS + XHTTP + TLS (CDN 试点)')
             if gate:
                 option.click()
-                page.get_by_label('节点名称', exact=True).click()
-                expect(page.locator('.ant-select-dropdown:visible')).to_have_count(0)
+                expect(option).to_be_checked()
                 dialog.get_by_text('XHTTP 部署与客户端要求 · 不替换网站或 WS', exact=True).click()
                 expect(dialog.get_by_text(re.compile('自动检测端口'))).to_be_visible()
                 page.screenshot(path=str(output / f'cf-xhttp-preset-{width}-{mode}.png'), full_page=True, animations='disabled')
             else:
-                expect(option).to_have_class(re.compile('ant-select-item-option-disabled'))
-                page.keyboard.press('Escape')
+                expect(option).to_be_disabled()
             dialog.get_by_role('button', name='Close', exact=True).click()
             expect(dialog).to_be_hidden()
         page.get_by_role('button', name='查看 CDN pilot 回源端口映射', exact=True).click()

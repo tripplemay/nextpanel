@@ -14,15 +14,15 @@ import {
   Table,
   Tag,
   Typography,
-  theme as antdTheme,
 } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
+import { RefreshCw } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { buildBatchRenamePlan, type BatchRenamePlanItem } from '@nextpannel/shared';
 import type { AxiosError } from 'axios';
 import type { ColumnType } from 'antd/es/table';
 import { nodesApi } from '@/lib/api';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { StatusDotLabel } from '@/components/ui/atoms';
 import type { Node, Server } from '@/types/api';
 
 type RowState = {
@@ -39,6 +39,13 @@ interface Props {
   onClose: () => void;
 }
 
+const RULE_TOKENS = [
+  { key: 'region', label: '[地区]', hint: '入口地区 / 国旗' },
+  { key: 'protocol', label: '[协议]', hint: 'VLESS / TUIC / AnyTLS' },
+  { key: 'transport', label: '[传输]', hint: 'WS / XHTTP / CDN' },
+  { key: 'exit', label: '[出口]', hint: '链式出口标识' },
+];
+
 function apiErrorMessage(err: unknown, fallback: string): string {
   const axiosErr = err as AxiosError<{ message?: string | string[] }>;
   const msgs = axiosErr.response?.data?.message;
@@ -46,10 +53,58 @@ function apiErrorMessage(err: unknown, fallback: string): string {
   return typeof msgs === 'string' ? msgs : fallback;
 }
 
+/** 字符级前缀/后缀 diff，零依赖，高对比度语义底色 */
+function InlineNameDiff({ current, next }: { current: string; next: string }) {
+  const trimmedNext = next.trim();
+  if (!trimmedNext || trimmedNext === current) return null;
+
+  let prefix = 0;
+  const maxPrefix = Math.min(current.length, trimmedNext.length);
+  while (prefix < maxPrefix && current[prefix] === trimmedNext[prefix]) {
+    prefix++;
+  }
+
+  let suffix = 0;
+  const maxSuffix = Math.min(current.length - prefix, trimmedNext.length - prefix);
+  while (
+    suffix < maxSuffix &&
+    current[current.length - 1 - suffix] === trimmedNext[trimmedNext.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+
+  const head = current.slice(0, prefix);
+  const removed = current.slice(prefix, current.length - suffix);
+  const added = trimmedNext.slice(prefix, trimmedNext.length - suffix);
+  const tail = suffix > 0 ? current.slice(current.length - suffix) : '';
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-0.5 rounded-[4px] border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 font-mono text-[11.5px] leading-snug break-all">
+      {head && <span className="text-[var(--np-text-muted)]">{head}</span>}
+      {removed && (
+        <span
+          className="rounded-[2px] px-0.5 text-[var(--np-text-primary)] line-through"
+          style={{ background: 'var(--np-heat-timeout)' }}
+        >
+          {removed}
+        </span>
+      )}
+      {added && (
+        <span
+          className="rounded-[2px] px-0.5 text-[var(--np-text-primary)]"
+          style={{ background: 'var(--np-heat-good)' }}
+        >
+          {added}
+        </span>
+      )}
+      {tail && <span className="text-[var(--np-text-muted)]">{tail}</span>}
+    </div>
+  );
+}
+
 export default function BatchRenameModal({ open, nodes, servers, onClose }: Props) {
   const { message } = App.useApp();
   const qc = useQueryClient();
-  const { token } = antdTheme.useToken();
   const { isMobile } = useIsMobile();
 
   const [viewMode, setViewMode] = useState<ViewMode>('changed');
@@ -239,15 +294,19 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
 
   const renderStatus = useCallback((item: BatchRenamePlanItem) => {
     const state = rowStates[item.id];
-    if (state?.status === 'running') return <Tag color="processing" style={{ margin: 0 }}>更新中</Tag>;
-    if (state?.status === 'success') return <Tag color="green" style={{ margin: 0 }}>成功</Tag>;
+    if (state?.status === 'running') return <StatusDotLabel tone="info" label="更新中" pulse pill />;
+    if (state?.status === 'success') return <StatusDotLabel tone="online" label="成功" pill />;
     if (state?.status === 'error') {
-      return <Tag color="red" style={{ margin: 0 }} title={state.error}>失败</Tag>;
+      return (
+        <span title={state.error}>
+          <StatusDotLabel tone="error" label="失败" pill />
+        </span>
+      );
     }
     const isModified = (draftNames[item.id] ?? '').trim() !== item.currentName.trim();
     if (!isModified) return <Tag style={{ margin: 0 }}>无变更</Tag>;
     return selectedSet.has(item.id)
-      ? <Tag color="blue" style={{ margin: 0 }}>待更新</Tag>
+      ? <StatusDotLabel tone="accent" label="待更新" pill />
       : <Tag style={{ margin: 0 }}>已跳过</Tag>;
   }, [rowStates, draftNames, selectedSet]);
 
@@ -259,14 +318,14 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
       render: (_: unknown, item: BatchRenamePlanItem) => {
         const node = nodeById.get(item.id);
         return (
-          <div style={{ minWidth: 0 }}>
+          <div className="min-w-0">
             <Typography.Text ellipsis={{ tooltip: item.currentName }} style={{ display: 'block' }}>
               {item.currentName}
             </Typography.Text>
             {node && (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              <span className="font-mono text-[11.5px] text-[var(--np-text-muted)]">
                 {[node.protocol, node.transport, node.tls !== 'NONE' ? node.tls : null].filter(Boolean).join(' · ')}
-              </Typography.Text>
+              </span>
             )}
           </div>
         );
@@ -278,6 +337,7 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
       render: (_: unknown, item: BatchRenamePlanItem) => {
         const err = validationErrors[item.id];
         const rowErr = rowStates[item.id]?.error;
+        const draft = draftNames[item.id] ?? '';
         return (
           <div>
             <Input
@@ -285,7 +345,7 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
               maxLength={128}
               disabled={submitting || !selectedSet.has(item.id)}
               status={err || rowErr ? 'error' : undefined}
-              value={draftNames[item.id] ?? ''}
+              value={draft}
               aria-label={`${item.currentName} 的新名称`}
               onChange={(e) => {
                 const value = e.target.value;
@@ -295,6 +355,9 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
                   : prev));
               }}
             />
+            {selectedSet.has(item.id) && (
+              <InlineNameDiff current={item.currentName} next={draft} />
+            )}
             {(err || rowErr) && (
               <Typography.Text type="danger" style={{ fontSize: 12, display: 'block', marginTop: 2 }}>
                 {err ?? rowErr}
@@ -307,7 +370,7 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
     {
       title: '状态',
       key: 'status',
-      width: 90,
+      width: 100,
       align: 'center',
       render: (_: unknown, item: BatchRenamePlanItem) => renderStatus(item),
     },
@@ -318,7 +381,7 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
       open={open}
       destroyOnHidden
       title="批量按规则重命名"
-      width={820}
+      width={840}
       style={{ maxWidth: '95vw' }}
       onCancel={onClose}
       onOk={() => void handleApply()}
@@ -338,7 +401,28 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
           description="已符合规则的节点默认保持不变，避免无意义改动。VLESS + XHTTP + TLS 节点在未缓存 ALPN 时保守标注为 VLESS-XHTTP-CDN，可在下方直接修改补充 H2 / H3。启用 CF 自动优选的 Mihomo 客户端会在刷新主订阅前暂保留旧策略组名，不影响连通。"
         />
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        {/* Token-structured naming preview */}
+        <div className="flex flex-wrap items-center gap-2 rounded-[6px] border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-3 py-2 text-[12px]">
+          <span className="shrink-0 font-medium text-[var(--np-text-secondary)]">命名模板</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {RULE_TOKENS.map((tok, i) => (
+              <span key={tok.key} className="inline-flex items-center gap-1">
+                {i > 0 && <span className="text-[var(--np-text-muted)]" aria-hidden="true">-</span>}
+                <span
+                  title={tok.hint}
+                  className="rounded-[4px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] px-1.5 py-0.5 font-mono text-[11.5px] font-medium text-[var(--np-text-primary)]"
+                >
+                  {tok.label}
+                </span>
+              </span>
+            ))}
+          </div>
+          <span className="ml-auto text-[11.5px] text-[var(--np-text-muted)]">
+            实时显示字符级增删对比
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Segmented
             value={viewMode}
             onChange={(val) => setViewMode(val as ViewMode)}
@@ -348,12 +432,12 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
             ]}
           />
           <Space size={8}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <span className="text-[12px] text-[var(--np-text-muted)] tabular-nums">
               已选 {effectiveSelectedCount} 个待更新
-            </Typography.Text>
+            </span>
             <Button
               size="small"
-              icon={<ReloadOutlined />}
+              icon={<RefreshCw className="size-3.5" strokeWidth={1.75} />}
               disabled={submitting}
               onClick={handleResetSuggestions}
             >
@@ -369,22 +453,18 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
             style={{ padding: '24px 0' }}
           />
         ) : isMobile ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 420, overflowY: 'auto' }}>
+          <div className="flex max-h-[420px] flex-col gap-2 overflow-y-auto">
             {visibleItems.map((item) => {
               const err = validationErrors[item.id];
               const rowErr = rowStates[item.id]?.error;
               const checked = selectedSet.has(item.id);
+              const draft = draftNames[item.id] ?? '';
               return (
                 <div
                   key={item.id}
-                  style={{
-                    border: `1px solid ${token.colorBorderSecondary}`,
-                    borderRadius: token.borderRadius,
-                    padding: 10,
-                    background: token.colorBgContainer,
-                  }}
+                  className="rounded-[6px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] p-2.5"
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
                     <Checkbox
                       checked={checked}
                       disabled={submitting}
@@ -399,13 +479,14 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
                     maxLength={128}
                     disabled={submitting || !checked}
                     status={err || rowErr ? 'error' : undefined}
-                    value={draftNames[item.id] ?? ''}
+                    value={draft}
                     aria-label={`${item.currentName} 的新名称`}
                     onChange={(e) => {
                       const value = e.target.value;
                       setDraftNames((prev) => ({ ...prev, [item.id]: value }));
                     }}
                   />
+                  {checked && <InlineNameDiff current={item.currentName} next={draft} />}
                   {(err || rowErr) && (
                     <Typography.Text type="danger" style={{ fontSize: 12, display: 'block', marginTop: 2 }}>
                       {err ?? rowErr}

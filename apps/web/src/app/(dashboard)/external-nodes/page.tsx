@@ -1,70 +1,37 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
-  App, Button, Table, Tag, Space, Modal, Input, Popconfirm, Typography, Tooltip, Select, theme as antdTheme,
+  App,
+  Button,
+  Input,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Tooltip,
+  Typography,
 } from 'antd';
-import { DeleteOutlined, ApiOutlined, EditOutlined, KeyOutlined } from '@ant-design/icons';
+import { Activity, KeyRound, Pencil, Trash2 } from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
 import CredentialDialog from './CredentialDialog';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { externalNodesApi } from '@/lib/api';
+import { formatTimeAgo } from '@/lib/format';
 import PageHeader from '@/components/common/PageHeader';
-import AppCard from '@/components/common/AppCard';
 import EmptyState from '@/components/common/EmptyState';
 import { TableSkeleton } from '@/components/common/skeletons';
-import { statusColors } from '@/theme/semantic';
+import { DataTable, type DataTableColumnMeta } from '@/components/ui/data-table';
+import { LatencyBar, SplitBar, StatusDotLabel } from '@/components/ui/atoms';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import type { ExternalNode, ConnectivityResult } from '@/types/api';
 
 const { TextArea } = Input;
 
-/** 状态点脉冲动画（inline style 不支持 @keyframes，用 <style> 注入） */
-const STATUS_DOT_CSS = `
-.np-status-dot {
-  transition: background-color 0.2s ease;
-}
-.np-status-dot-pulse {
-  animation: np-status-dot-pulse 1.2s ease-in-out infinite;
-}
-@keyframes np-status-dot-pulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.6); opacity: 0.45; }
-}
-`;
-
-/** 连通性状态点：颜色取自语义色板；pulse 用于"测试中"状态 */
-function StatusDot({ color, pulse = false }: { color: string; pulse?: boolean }) {
-  return (
-    <span
-      className={pulse ? 'np-status-dot np-status-dot-pulse' : 'np-status-dot'}
-      style={{
-        display: 'inline-block',
-        width: 8,
-        height: 8,
-        borderRadius: '50%',
-        background: color,
-        flexShrink: 0,
-      }}
-    />
-  );
-}
-
-function formatTimeAgo(isoString: string | null): string {
-  if (!isoString) return '';
-  const diff = Date.now() - new Date(isoString).getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return '刚刚';
-  if (minutes < 60) return `${minutes}分钟前`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}小时前`;
-  return `${Math.floor(hours / 24)}天前`;
-}
-
 export default function ExternalNodesPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const { isMobile } = useIsMobile();
-  const { token } = antdTheme.useToken();
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importProtocol, setImportProtocol] = useState<'HTTP' | 'SOCKS5'>('HTTP');
@@ -132,6 +99,27 @@ export default function ExternalNodesPage() {
     onError: () => message.error('重命名失败'),
   });
 
+  const summary = useMemo(() => {
+    let reachable = 0;
+    let failed = 0;
+    let untested = 0;
+    const protocols = new Map<string, number>();
+
+    for (const r of data) {
+      protocols.set(r.protocol, (protocols.get(r.protocol) ?? 0) + 1);
+      const source = testResults[r.id] ?? (r.lastTestedAt ? { reachable: r.lastReachable } : null);
+      if (!source) untested++;
+      else if (source.reachable) reachable++;
+      else failed++;
+    }
+    return {
+      reachable,
+      failed,
+      untested,
+      protocols: [...protocols.entries()].sort((a, b) => b[1] - a[1]),
+    };
+  }, [data, testResults]);
+
   function openRename(node: ExternalNode) {
     setRenameNode(node);
     setRenameValue(node.name);
@@ -142,130 +130,197 @@ export default function ExternalNodesPage() {
     if (renameNode && name) renameMutation.mutate({ id: renameNode.id, name });
   }
 
-  const allExternalColumns = [
-    {
-      title: '名称',
-      dataIndex: 'name',
-      render: (name: string) => (
-        <Space size={4}>
-          {name}
-          <Tag color="orange" style={{ margin: 0, fontSize: 11 }}>外部</Tag>
-        </Space>
-      ),
-    },
-    {
-      title: '协议',
-      dataIndex: 'protocol',
-      render: (v: string) => <Tag color="blue">{v}</Tag>,
-    },
-    {
-      title: '地址',
-      render: (_: unknown, r: ExternalNode) => (
-        <Typography.Text copyable style={{ fontSize: 13 }}>
-          {r.address}:{r.port}
-        </Typography.Text>
-      ),
-    },
-    {
-      title: '连通性',
-      width: 110,
-      render: (_: unknown, r: ExternalNode) => {
-        if (testingId === r.id) {
+  const columns: ColumnDef<ExternalNode, unknown>[] = useMemo(() => {
+    const cols: ColumnDef<ExternalNode, unknown>[] = [
+      {
+        id: 'name',
+        header: '名称',
+        meta: { minWidth: 180 } satisfies DataTableColumnMeta,
+        cell: ({ row }) => (
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 truncate text-[13px] font-medium text-[var(--np-text-primary)]">
+              {row.original.name}
+            </span>
+            <span className="shrink-0 rounded-full border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-px text-[11px] text-[var(--np-text-muted)]">
+              外部
+            </span>
+          </div>
+        ),
+      },
+      {
+        id: 'protocol',
+        header: '协议',
+        meta: { width: 100 } satisfies DataTableColumnMeta,
+        cell: ({ row }) => (
+          <span className="rounded-[4px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--np-text-primary)]">
+            {row.original.protocol}
+          </span>
+        ),
+      },
+    ];
+
+    if (!isMobile) {
+      cols.push({
+        id: 'address',
+        header: '地址',
+        meta: { minWidth: 190 } satisfies DataTableColumnMeta,
+        cell: ({ row }) => (
+          <Typography.Text copyable className="font-mono text-[12.5px] tabular-nums">
+            {row.original.address}:{row.original.port}
+          </Typography.Text>
+        ),
+      });
+    }
+
+    cols.push(
+      {
+        id: 'connectivity',
+        header: '连通性',
+        meta: { width: 160 } satisfies DataTableColumnMeta,
+        cell: ({ row }) => {
+          const r = row.original;
+          if (testingId === r.id) {
+            return <StatusDotLabel tone="info" label="测试中" pulse pill />;
+          }
+          const res = testResults[r.id];
+          const source = res ?? (r.lastTestedAt ? { reachable: r.lastReachable, latency: r.lastLatency, testedAt: r.lastTestedAt } : null);
+          if (!source) {
+            return <StatusDotLabel tone="idle" label="未测试" className="text-[12px] text-[var(--np-text-muted)]" />;
+          }
           return (
-            <Space size={6}>
-              <StatusDot color={statusColors.info} pulse />
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>测试中</Typography.Text>
+            <div className="flex flex-col items-start gap-0.5">
+              {source.reachable ? (
+                <LatencyBar ms={source.latency} maxMs={300} />
+              ) : (
+                <StatusDotLabel tone="error" label="失败" className="text-[12px]" />
+              )}
+              <span className="text-[11px] text-[var(--np-text-muted)] tabular-nums">
+                {formatTimeAgo(source.testedAt ?? null, '')}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'actions',
+        header: '操作',
+        meta: { width: 185, sticky: 'right', align: 'right' } satisfies DataTableColumnMeta,
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <Space size={4}>
+              <Tooltip title="验证密码并查看凭据">
+                <Button size="small" aria-label="查看节点凭据" icon={<KeyRound className="size-3.5" strokeWidth={1.75} />} onClick={() => setCredentialNode(r)} />
+              </Tooltip>
+              <Tooltip title="重命名">
+                <Button size="small" aria-label="重命名节点" icon={<Pencil className="size-3.5" strokeWidth={1.75} />} onClick={() => openRename(r)} />
+              </Tooltip>
+              <Tooltip title="测试连通性">
+                <Button
+                  size="small"
+                  icon={<Activity className="size-3.5" strokeWidth={1.75} />}
+                  loading={testingId === r.id}
+                  onClick={() => testMutation.mutate(r.id)}
+                >
+                  测试
+                </Button>
+              </Tooltip>
+              <Popconfirm
+                title="确认删除该节点？"
+                onConfirm={() => deleteMutation.mutate(r.id)}
+                okText="删除"
+                okType="danger"
+                cancelText="取消"
+              >
+                <Button size="small" danger aria-label="删除节点" icon={<Trash2 className="size-3.5" strokeWidth={1.75} />} />
+              </Popconfirm>
             </Space>
           );
-        }
-        const res = testResults[r.id];
-        const source = res ?? (r.lastTestedAt ? { reachable: r.lastReachable, latency: r.lastLatency, testedAt: r.lastTestedAt } : null);
-        if (!source) return <Tag>未测试</Tag>;
-        return (
-          <Space direction="vertical" size={2}>
-            <Space size={6}>
-              <StatusDot color={source.reachable ? statusColors.success : statusColors.error} />
-              <Tag color={source.reachable ? 'green' : 'red'} style={{ marginRight: 0 }}>
-                {source.reachable ? `${source.latency}ms` : '失败'}
-              </Tag>
-            </Space>
-            <Typography.Text type="secondary" style={{ fontSize: 11 }}>{formatTimeAgo(source.testedAt ?? null)}</Typography.Text>
-          </Space>
-        );
+        },
       },
-    },
-    {
-      title: '操作',
-      width: 190,
-      render: (_: unknown, r: ExternalNode) => (
-        <Space size={4}>
-          <Tooltip title="验证密码并查看凭据">
-            <Button size="small" aria-label="查看节点凭据" icon={<KeyOutlined />} onClick={() => setCredentialNode(r)} />
-          </Tooltip>
-          <Tooltip title="重命名">
-            <Button
-              size="small"
-              icon={<EditOutlined />}
-              onClick={() => openRename(r)}
-            />
-          </Tooltip>
-          <Tooltip title="测试连通性">
-            <Button
-              size="small"
-              icon={<ApiOutlined />}
-              loading={testingId === r.id}
-              onClick={() => testMutation.mutate(r.id)}
-            >
-              测试
-            </Button>
-          </Tooltip>
-          <Popconfirm
-            title="确认删除该节点？"
-            onConfirm={() => deleteMutation.mutate(r.id)}
-            okText="删除"
-            okType="danger"
-            cancelText="取消"
-          >
-            <Button size="small" danger icon={<DeleteOutlined />} />
-          </Popconfirm>
-        </Space>
-      ),
-    },
-  ];
+    );
 
-  const columns = isMobile
-    ? allExternalColumns.filter((c) => (c as { title?: string }).title !== '地址')
-    : allExternalColumns;
+    return cols;
+  }, [isMobile, testingId, testResults]);
 
   return (
     <>
-      <style>{STATUS_DOT_CSS}</style>
       <PageHeader
         title="外部节点"
         addLabel="导入节点"
         onAdd={() => setImportOpen(true)}
       />
-      <AppCard>
-        {isLoading ? (
-          <TableSkeleton rows={6} />
-        ) : data.length === 0 ? (
+
+      {/* Compact connectivity & protocol summary strip */}
+      {!isLoading && data.length > 0 && (
+        <div
+          className="mb-4 rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] px-4 py-3"
+          style={{ boxShadow: 'var(--np-shadow-card)' }}
+        >
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-[var(--np-text-primary)] tabular-nums">
+                共 {data.length} 个外部节点
+              </span>
+              {summary.protocols.map(([proto, count]) => (
+                <span
+                  key={proto}
+                  className="rounded-[4px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-px font-mono text-[11px] text-[var(--np-text-secondary)] tabular-nums"
+                >
+                  {proto} ×{count}
+                </span>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-3 tabular-nums text-[var(--np-text-muted)]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-1.5 rounded-full bg-[var(--np-status-online)]" aria-hidden="true" />
+                可达 <strong className="font-medium text-[var(--np-text-primary)]">{summary.reachable}</strong>
+              </span>
+              {summary.failed > 0 && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-1.5 rounded-full bg-[var(--np-status-error)]" aria-hidden="true" />
+                  失败 <strong className="font-medium text-[var(--np-text-primary)]">{summary.failed}</strong>
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-1.5 rounded-full bg-[var(--np-status-idle)]" aria-hidden="true" />
+                未测试 <strong className="font-medium text-[var(--np-text-primary)]">{summary.untested}</strong>
+              </span>
+            </div>
+          </div>
+          <SplitBar
+            height={5}
+            total={data.length}
+            ariaLabel="外部节点连通性分布"
+            segments={[
+              { key: 'ok', value: summary.reachable, color: 'var(--np-status-online)', label: '可达' },
+              { key: 'fail', value: summary.failed, color: 'var(--np-status-error)', label: '失败' },
+              { key: 'idle', value: summary.untested, color: 'var(--np-status-idle)', label: '未测试' },
+            ]}
+          />
+        </div>
+      )}
+
+      {isLoading ? (
+        <TableSkeleton rows={6} />
+      ) : data.length === 0 ? (
+        <div className="rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)]">
           <EmptyState
             title="暂无外部节点"
             description="导入订阅链接或节点 URI，将第三方节点纳入统一管理与连通性测试"
             actionLabel="导入节点"
             onAction={() => setImportOpen(true)}
           />
-        ) : (
-          <Table
-            rowKey="id"
-            size="middle"
-            dataSource={data}
-            columns={columns}
-            scroll={{ x: 'max-content' }}
-            pagination={{ showTotal: (total) => `共 ${total} 条` }}
-          />
-        )}
-      </AppCard>
+        </div>
+      ) : (
+        <DataTable
+          data={data}
+          columns={columns}
+          getRowId={(r) => r.id}
+          pageSize={10}
+          ariaLabel="外部节点列表"
+        />
+      )}
 
       {credentialNode && <CredentialDialog key={credentialNode.id} node={credentialNode} onClose={closeCredentials} />}
 
@@ -279,7 +334,7 @@ export default function ExternalNodesPage() {
         width={560}
         style={{ maxWidth: '95vw' }}
       >
-        <div style={{ marginBottom: 8, color: token.colorTextSecondary, fontSize: 13 }}>
+        <div className="mb-2 text-[13px] text-[var(--np-text-secondary)]">
           支持订阅链接、Base64 订阅内容、节点 URI，以及 MiyaIP 四段格式（主机:端口:账号:密码）。无 scheme 的 MiyaIP 条目按所选协议导入。
         </div>
         <Select
@@ -293,7 +348,7 @@ export default function ExternalNodesPage() {
           value={importText}
           onChange={(e) => setImportText(e.target.value)}
           placeholder={`https://example.com/sub/token\n或\nvmess://...\nvless://...\nsocks://...`}
-          style={{ fontFamily: 'monospace', fontSize: 12 }}
+          className="font-mono text-[12px]"
         />
       </Modal>
 

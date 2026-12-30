@@ -1,23 +1,37 @@
 'use client';
 
-import { useState } from 'react';
-import { App, Button, Table, Space, Card, Tag, Typography, Collapse, Empty, QRCode, Tabs, Modal, Divider, Dropdown, theme as antdTheme } from 'antd';
-import type { ColumnType } from 'antd/es/table';
-import { EditOutlined, ReloadOutlined, DeleteOutlined, ExportOutlined, TeamOutlined, MoreOutlined, DownloadOutlined } from '@ant-design/icons';
-import { useIsMobile } from '@/hooks/useIsMobile';
-import ServerTagList from '@/components/servers/ServerTagList';
+import { useMemo, useState } from 'react';
+import { App, Button, Collapse, Divider, Dropdown, Modal, Space, Tabs, Typography } from 'antd';
+import type { ColumnDef } from '@tanstack/react-table';
+import {
+  ArrowRight,
+  Download,
+  ExternalLink,
+  Globe,
+  Link2,
+  MapPin,
+  MoreHorizontal,
+  ShieldBan,
+  Sparkles,
+  Tv,
+  Upload,
+  Users,
+} from 'lucide-react';
+import { EditOutlined, ReloadOutlined, DeleteOutlined, ExportOutlined, MoreOutlined, TeamOutlined } from '@ant-design/icons';
+import { QRCodeSVG } from 'qrcode.react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { subscriptionsApi } from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
 import SubscriptionFormModal from '@/components/subscriptions/SubscriptionFormModal';
 import SubscriptionShareManager from '@/components/subscriptions/SubscriptionShareManager';
 import PageHeader from '@/components/common/PageHeader';
 import StatusTag from '@/components/common/StatusTag';
-import AppCard from '@/components/common/AppCard';
 import EmptyState from '@/components/common/EmptyState';
 import CopyButton from '@/components/common/CopyButton';
 import { TableSkeleton } from '@/components/common/skeletons';
-import { useThemeTokens } from '@/theme/ThemeContext';
+import { DataTable } from '@/components/ui/data-table';
+import { SplitBar, StatusDotLabel } from '@/components/ui/atoms';
 import { solidStatusColors } from '@/theme/semantic';
 import type { Subscription, ViewerSubscriptionList } from '@/types/api';
 
@@ -30,6 +44,28 @@ interface SubFormat {
   compatible?: string;
   modern?: string;
 }
+
+type UnifiedNodeRow =
+  | {
+      kind: 'managed';
+      id: string;
+      name: string;
+      protocol: string;
+      listenPort: number;
+      status: string;
+      enabled: boolean;
+      countryCode: string | null;
+      region: string | null;
+    }
+  | {
+      kind: 'external';
+      id: string;
+      name: string;
+      protocol: string;
+      listenPort: number;
+      countryCode: null;
+      region: null;
+    };
 
 function buildFormats(base: string): SubFormat[] {
   const singboxUrl = `${base}/singbox`;
@@ -56,43 +92,80 @@ function getShareFormats(shareToken: string): SubFormat[] {
   return buildFormats(`${window.location.origin}/api/subscriptions/share/${shareToken}`);
 }
 
-function buildNodeRows(sub: Subscription) {
-  type UnifiedRow =
-    | { kind: 'managed'; id: string; name: string; protocol: string; listenPort: number; status: string; enabled: boolean; serverTags: string[]; serverAutoTags: string[] }
-    | { kind: 'external'; id: string; name: string; protocol: string; listenPort: number };
+function buildNodeRows(sub: Subscription): UnifiedNodeRow[] {
   return [
-    ...sub.nodes.map((sn) => ({ kind: 'managed' as const, id: sn.node.id, name: sn.node.name, protocol: sn.node.protocol, listenPort: sn.node.listenPort, status: sn.node.status, enabled: sn.node.enabled, serverTags: sn.node.server?.tags ?? [], serverAutoTags: sn.node.server?.autoTags ?? [] })),
-    ...(sub.externalNodes ?? []).map((en) => ({ kind: 'external' as const, id: en.externalNode.id, name: en.externalNode.name, protocol: en.externalNode.protocol, listenPort: en.externalNode.port })),
+    ...sub.nodes.map((sn) => ({
+      kind: 'managed' as const,
+      id: sn.node.id,
+      name: sn.node.name,
+      protocol: sn.node.protocol,
+      listenPort: sn.node.listenPort,
+      status: sn.node.status,
+      enabled: sn.node.enabled,
+      countryCode: sn.node.server?.countryCode?.trim().toLowerCase() || null,
+      region: sn.node.server?.region?.trim() || null,
+    })),
+    ...(sub.externalNodes ?? []).map((en) => ({
+      kind: 'external' as const,
+      id: en.externalNode.id,
+      name: en.externalNode.name,
+      protocol: en.externalNode.protocol,
+      listenPort: en.externalNode.port,
+      countryCode: null,
+      region: null,
+    })),
   ];
 }
 
-/** 链接展示行：token 化底色块 + 等宽字体 + 复制按钮 */
+function buildRegionCluster(sub: Subscription) {
+  const byCountry = new Map<string, number>();
+  let unlocatedManaged = 0;
+  for (const sn of sub.nodes) {
+    const code = sn.node.server?.countryCode?.trim().toLowerCase();
+    if (code && /^[a-z]{2}$/.test(code)) {
+      byCountry.set(code, (byCountry.get(code) ?? 0) + 1);
+    } else {
+      unlocatedManaged += 1;
+    }
+  }
+  const externalCount = sub.externalNodes?.length ?? 0;
+  const countries = [...byCountry.entries()].sort((a, b) => b[1] - a[1]);
+  const cfProtectedCount = sub.cfOnly
+    ? sub.nodes.length
+    : Math.min(sub.nodes.length, sub.cfProtectedNodeIds?.length ?? 0);
+  const directManagedCount = Math.max(0, sub.nodes.length - cfProtectedCount);
+  return { countries, unlocatedManaged, externalCount, cfProtectedCount, directManagedCount };
+}
+
+function getSummaryText(sub: Subscription, totalCount: number): string {
+  const suffix = sub.cfOnly
+    ? sub.cfAuto
+      ? ' · CF-only / 自动地区候选'
+      : ` · CF-only / ${sub.cfPreferredIps?.length ?? 0} 条优选`
+    : sub.cfAuto
+      ? ' · 混合订阅 / CF 自动优选'
+      : sub.cfProtectedNodeIds?.length
+        ? ' · 混合订阅 / CF 默认 CDN'
+        : '';
+  return `${totalCount} 个节点${suffix}`;
+}
+
+/** 链接展示行：语义表面底色块 + 等宽字体 + 复制按钮 */
 function LinkBlock({ url, label }: { url: string; label?: string }) {
-  const { token } = antdTheme.useToken();
   return (
     <div>
       {label && (
-        <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+        <span className="mb-1.5 block text-[12px] text-[var(--np-text-secondary)]">
           {label}
-        </Typography.Text>
+        </span>
       )}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          background: token.colorFillQuaternary,
-          border: `1px solid ${token.colorBorderSecondary}`,
-          borderRadius: token.borderRadius,
-          padding: '6px 8px 6px 12px',
-        }}
-      >
-        <Typography.Text
-          style={{ flex: 1, minWidth: 0, fontSize: 12, fontFamily: token.fontFamilyCode }}
-          ellipsis={{ tooltip: url }}
+      <div className="flex items-center gap-2 rounded-md border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] py-1.5 pl-3 pr-2">
+        <code
+          title={url}
+          className="min-w-0 flex-1 truncate font-mono text-[12px] text-[var(--np-text-primary)]"
         >
           {url}
-        </Typography.Text>
+        </code>
         <CopyButton text={url} size="small" />
       </div>
     </div>
@@ -101,139 +174,257 @@ function LinkBlock({ url, label }: { url: string; label?: string }) {
 
 /** 二维码卡片：始终保持白底黑码，暗色主题下也可正常扫码 */
 function QrCard({ value, size = 200, caption = '扫码导入客户端' }: { value: string; size?: number; caption?: string }) {
-  const { token } = antdTheme.useToken();
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-      <div
-        style={{
-          padding: 12,
-          background: '#fff',
-          border: `1px solid ${token.colorBorderSecondary}`,
-          borderRadius: token.borderRadiusLG,
-          lineHeight: 0,
-        }}
-      >
-        <QRCode value={value} size={size} color="#000" bgColor="#fff" bordered={false} />
+    <div className="flex flex-col items-center gap-2">
+      <div className="rounded-lg border border-[var(--np-border-default)] bg-white p-3 leading-none">
+        <QRCodeSVG value={value} size={size} fgColor="#000000" bgColor="#ffffff" level="M" />
       </div>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {caption}
-      </Typography.Text>
+      <span className="text-[12px] text-[var(--np-text-secondary)]">{caption}</span>
     </div>
   );
 }
 
-/** Hiddify 一键导入主按钮：语义成功色 + hover 抬升 */
+/** Hiddify 一键导入主按钮：AA 安全实底成功色 + CSS 微过渡 */
 function HiddifyImportButton({ url }: { url: string }) {
-  const tokens = useThemeTokens();
-  const [hover, setHover] = useState(false);
   return (
-    <a href={url}>
-      <Button
-        type="primary"
-        size="large"
-        style={{
-          background: solidStatusColors.success,
-          borderColor: solidStatusColors.success,
-          fontWeight: 500,
-          padding: '0 32px',
-          transform: hover ? 'translateY(-1px)' : 'none',
-          boxShadow: hover ? tokens.cardShadowHover : 'none',
-          transition: 'transform 0.2s ease, box-shadow 0.2s ease',
-        }}
-        onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
-      >
-        一键导入 Hiddify
-      </Button>
+    <a
+      href={url}
+      className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-8 text-[14px] font-medium text-white transition-[transform,filter] duration-150 ease-out hover:-translate-y-px hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--np-accent)]"
+      style={{ background: solidStatusColors.success }}
+    >
+      <span>一键导入 Hiddify</span>
+      <ExternalLink size={14} aria-hidden="true" />
     </a>
+  );
+}
+
+/** 订阅头部：国家旗帜集群 + CF 保护占比 SplitBar */
+function SubscriptionMetaBar({ sub, totalCount }: { sub: Subscription; totalCount: number }) {
+  const { countries, unlocatedManaged, externalCount, cfProtectedCount, directManagedCount } =
+    useMemo(() => buildRegionCluster(sub), [sub]);
+
+  const hasCluster = countries.length > 0 || unlocatedManaged > 0 || externalCount > 0;
+  const segments = [
+    { key: 'cf', value: cfProtectedCount, color: 'var(--np-accent)', label: 'CF 保护节点' },
+    { key: 'direct', value: directManagedCount, color: 'var(--np-status-idle)', label: '直连托管节点' },
+    { key: 'external', value: externalCount, color: 'var(--chart-3)', label: '外部节点' },
+  ];
+
+  return (
+    <div className="mt-1.5 flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--np-text-secondary)]">
+        <span className="tabular-nums">{getSummaryText(sub, totalCount)}</span>
+        {hasCluster && (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            {countries.slice(0, 5).map(([code, count]) => (
+              <span
+                key={code}
+                className="inline-flex items-center gap-1 rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--np-text-primary)] tabular-nums"
+                title={`${code.toUpperCase()} ×${count}`}
+              >
+                <span className={`fi fi-${code} rounded-[2px]`} aria-hidden="true" />
+                <span>×{count}</span>
+              </span>
+            ))}
+            {countries.length > 5 && (
+              <span className="rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--np-text-muted)] tabular-nums">
+                +{countries.length - 5}
+              </span>
+            )}
+            {unlocatedManaged > 0 && countries.length === 0 && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11px] text-[var(--np-text-secondary)] tabular-nums">
+                托管 ×{unlocatedManaged}
+              </span>
+            )}
+            {unlocatedManaged > 0 && countries.length > 0 && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11px] text-[var(--np-text-muted)] tabular-nums">
+                未知地区 ×{unlocatedManaged}
+              </span>
+            )}
+            {externalCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11px] text-[var(--np-text-secondary)] tabular-nums">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--chart-3)' }} aria-hidden="true" />
+                外部 ×{externalCount}
+              </span>
+            )}
+          </span>
+        )}
+      </div>
+
+      {totalCount > 0 && (
+        <div className="flex max-w-[260px] items-center gap-2">
+          <SplitBar
+            segments={segments}
+            total={totalCount}
+            height={4}
+            ariaLabel={`CF 保护 ${cfProtectedCount} / 直连托管 ${directManagedCount} / 外部 ${externalCount}`}
+          />
+          <span className="shrink-0 font-mono text-[11px] text-[var(--np-text-muted)] tabular-nums">
+            {cfProtectedCount > 0 ? `CF ${cfProtectedCount}/${totalCount}` : `${directManagedCount} 托管`}
+          </span>
+        </div>
+      )}
+    </div>
   );
 }
 
 function NodeTable({ sub }: { sub: Subscription }) {
   const { isMobile, isTablet } = useIsMobile();
-  const { token } = antdTheme.useToken();
-  const rows = buildNodeRows(sub);
-  if (rows.length === 0) {
-    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无节点" style={{ padding: '16px 0' }} />;
-  }
+  const rows = useMemo(() => buildNodeRows(sub), [sub]);
 
-  type Row = typeof rows[number];
+  const columns = useMemo<ColumnDef<UnifiedNodeRow, unknown>[]>(() => {
+    const base: ColumnDef<UnifiedNodeRow, unknown>[] = [
+      {
+        id: 'name',
+        header: '节点名称',
+        accessorFn: (row) => row.name,
+        meta: { minWidth: 200 },
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-medium text-[var(--np-text-primary)]" title={item.name}>
+                {item.name}
+              </span>
+              <span
+                className={
+                  item.kind === 'managed'
+                    ? 'shrink-0 rounded border border-[var(--np-border-subtle)] bg-[var(--np-accent-subtle)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--np-accent)]'
+                    : 'shrink-0 rounded border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--np-text-secondary)]'
+                }
+              >
+                {item.kind === 'managed' ? '托管' : '外部'}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'region',
+        header: '地区',
+        accessorFn: (row) => row.region ?? row.countryCode ?? '',
+        meta: { width: 120 },
+        cell: ({ row }) => {
+          const item = row.original;
+          if (item.kind === 'external') {
+            return <span className="text-[12px] text-[var(--np-text-muted)]">外部</span>;
+          }
+          if (!item.countryCode && !item.region) {
+            return <span className="text-[12px] text-[var(--np-text-muted)]">—</span>;
+          }
+          return (
+            <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--np-text-secondary)]">
+              {item.countryCode && /^[a-z]{2}$/.test(item.countryCode) && (
+                <span className={`fi fi-${item.countryCode} rounded-[2px]`} aria-hidden="true" />
+              )}
+              <span className="truncate">{item.region || item.countryCode?.toUpperCase()}</span>
+            </span>
+          );
+        },
+      },
+      {
+        id: 'protocol',
+        header: '协议',
+        accessorFn: (row) => row.protocol,
+        meta: { width: 110 },
+        cell: ({ row }) => (
+          <span className="inline-flex items-center rounded border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--np-text-primary)]">
+            {row.original.protocol}
+          </span>
+        ),
+      },
+      {
+        id: 'port',
+        header: '端口',
+        accessorFn: (row) => row.listenPort,
+        meta: { align: 'right', width: 90 },
+        cell: ({ row }) => (
+          <span className="font-mono text-[12px] text-[var(--np-text-secondary)] tabular-nums">
+            {row.original.listenPort}
+          </span>
+        ),
+      },
+      {
+        id: 'status',
+        header: '状态',
+        accessorFn: (row) => (row.kind === 'managed' ? row.status : 'EXTERNAL'),
+        meta: { width: 116 },
+        cell: ({ row }) => {
+          const item = row.original;
+          return item.kind === 'managed' ? (
+            <StatusTag status={item.status} enabled={item.enabled} />
+          ) : (
+            <StatusDotLabel tone="idle" label="外部" pill />
+          );
+        },
+      },
+    ];
+
+    if (isTablet) {
+      const keep = new Set(['name', 'protocol', 'status']);
+      return base.filter((c) => keep.has(c.id ?? ''));
+    }
+    return base;
+  }, [isTablet]);
+
+  if (rows.length === 0) {
+    return (
+      <div className="py-4">
+        <EmptyState title="暂无节点" />
+      </div>
+    );
+  }
 
   if (isMobile) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div className="flex flex-col gap-2">
         {rows.map((row) => (
-          <Card key={row.id} size="small" style={{ borderRadius: token.borderRadiusLG }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, overflow: 'hidden' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, flex: 1, marginRight: 8 }}>
-                <Typography.Text strong style={{ fontSize: 14, minWidth: 0 }} ellipsis>{row.name}</Typography.Text>
-                {row.kind === 'managed'
-                  ? <Tag color="blue" style={{ margin: 0, fontSize: 11, flexShrink: 0 }}>托管</Tag>
-                  : <Tag color="orange" style={{ margin: 0, fontSize: 11, flexShrink: 0 }}>外部</Tag>
-                }
+          <div
+            key={row.id}
+            className="rounded-lg border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] p-3"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <span className="truncate text-[13px] font-medium text-[var(--np-text-primary)]">{row.name}</span>
+                <span
+                  className={
+                    row.kind === 'managed'
+                      ? 'shrink-0 rounded bg-[var(--np-accent-subtle)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--np-accent)]'
+                      : 'shrink-0 rounded border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--np-text-secondary)]'
+                  }
+                >
+                  {row.kind === 'managed' ? '托管' : '外部'}
+                </span>
               </div>
-              <div style={{ flexShrink: 0 }}>
-                {row.kind === 'managed'
-                  ? <StatusTag status={row.status} enabled={row.enabled} />
-                  : <Tag>外部</Tag>
-                }
+              <div className="shrink-0">
+                {row.kind === 'managed' ? (
+                  <StatusTag status={row.status} enabled={row.enabled} />
+                ) : (
+                  <StatusDotLabel tone="idle" label="外部" pill />
+                )}
               </div>
             </div>
-            <Tag color="blue" style={{ margin: 0 }}>{row.protocol}</Tag>
-          </Card>
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="inline-flex items-center rounded border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--np-text-primary)]">
+                {row.protocol}
+              </span>
+              <span className="font-mono text-[var(--np-text-muted)] tabular-nums">:{row.listenPort}</span>
+            </div>
+          </div>
         ))}
       </div>
     );
   }
 
-  const allColumns: ColumnType<Row>[] = [
-    {
-      title: '节点名称',
-      ellipsis: true,
-      render: (_: unknown, row: Row) => (
-        <Space size={4}>
-          {row.name}
-          {row.kind === 'managed'
-            ? <Tag color="blue" style={{ margin: 0, fontSize: 11 }}>托管</Tag>
-            : <Tag color="orange" style={{ margin: 0, fontSize: 11 }}>外部</Tag>
-          }
-        </Space>
-      ),
-    },
-    {
-      title: '协议',
-      render: (_: unknown, row: Row) => <Tag color="blue">{row.protocol}</Tag>,
-    },
-    { title: '端口', render: (_: unknown, row: Row) => row.listenPort },
-    {
-      title: '标签',
-      render: (_: unknown, row: Row) =>
-        row.kind === 'managed' && (row.serverTags.length > 0 || row.serverAutoTags.length > 0)
-          ? <ServerTagList tags={row.serverTags} autoTags={row.serverAutoTags} readonly />
-          : null,
-    },
-    {
-      title: '状态',
-      render: (_: unknown, row: Row) =>
-        row.kind === 'managed'
-          ? <StatusTag status={row.status} enabled={row.enabled} />
-          : <Tag>外部</Tag>,
-    },
-  ];
-
-  const TABLET_KEEP = new Set(['节点名称', '协议', '状态']);
-  const columns = isTablet
-    ? allColumns.filter((c) => TABLET_KEEP.has(c.title as string))
-    : allColumns;
-
   return (
-    <Table
-      rowKey="id"
-      size="middle"
-      dataSource={rows}
-      scroll={isTablet ? undefined : { x: 'max-content' }}
-      pagination={rows.length > 10 ? { showTotal: (total) => `共 ${total} 条` } : false}
+    <DataTable
+      data={rows}
       columns={columns}
+      getRowId={(r) => r.id}
+      pageSize={rows.length > 10 ? 10 : 0}
+      compact
+      stickyRightCol={false}
+      ariaLabel={`${sub.name} 节点列表`}
     />
   );
 }
@@ -243,7 +434,6 @@ export default function SubscriptionsPage() {
   const qc = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const isViewer = user?.role === 'VIEWER';
-  const { token } = antdTheme.useToken();
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Subscription | null>(null);
@@ -304,39 +494,62 @@ export default function SubscriptionsPage() {
     });
   }
 
-  // Build collapse items for a list of subscriptions
   function buildCollapseItems(subs: Subscription[], opts: { readonly?: boolean; useShareToken?: boolean }) {
     return subs.map((sub) => {
       const totalCount = sub.nodes.length + (sub.externalNodes?.length ?? 0);
       const shareCount = sub.shares?.length ?? 0;
 
+      const overflowMenuItems = [
+        ...(!isViewer
+          ? [{ key: 'share', icon: <TeamOutlined />, label: '分享', onClick: () => setShareManagerId(sub.id) }]
+          : []),
+        ...(isMobile
+          ? [{ key: 'edit', icon: <EditOutlined />, label: '编辑', onClick: () => setEditTarget(sub) }]
+          : []),
+        {
+          key: 'refresh',
+          icon: <ReloadOutlined />,
+          label: '刷新链接',
+          disabled: refreshTokenMutation.isPending,
+          onClick: () => confirmRefreshToken(sub),
+        },
+        { type: 'divider' as const },
+        { key: 'delete', icon: <DeleteOutlined />, label: '删除', danger: true, onClick: () => confirmDelete(sub) },
+      ];
+
+      const exportLinks = () => {
+        const token = opts.useShareToken ? sub.shareToken : sub.token;
+        if (!token) {
+          message.error('订阅凭证缺失，请刷新页面');
+          return;
+        }
+        setLinkTarget(opts.useShareToken ? getShareFormats(token) : getFormats(token));
+      };
+
       return {
         key: sub.id,
         label: (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
-            {/* 主标题 + 次要信息 */}
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                <Typography.Text strong style={{ fontSize: 14, minWidth: 0 }} ellipsis={{ tooltip: sub.name }}>
+          <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <Typography.Text
+                  strong
+                  style={{ fontSize: 14, minWidth: 0, color: 'var(--np-text-primary)' }}
+                  ellipsis={{ tooltip: sub.name }}
+                >
                   {sub.name}
                 </Typography.Text>
                 {!opts.readonly && !isViewer && (
-                  <Tag
-                    icon={<TeamOutlined />}
-                    color={shareCount > 0 ? 'blue' : 'default'}
-                    style={{ margin: 0, fontSize: 11, flexShrink: 0 }}
-                  >
-                    已分享 {shareCount} 人
-                  </Tag>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-2 py-0.5 text-[11px] text-[var(--np-text-secondary)] tabular-nums">
+                    <Users size={11} aria-hidden="true" />
+                    <span>已分享 {shareCount} 人</span>
+                  </span>
                 )}
               </div>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {totalCount} 个节点
-                {sub.cfOnly ? sub.cfAuto ? ' · CF-only / 自动地区候选' : ` · CF-only / ${sub.cfPreferredIps?.length ?? 0} 条优选`
-                  : sub.cfAuto ? ' · 混合订阅 / CF 自动优选' : sub.cfProtectedNodeIds?.length ? ' · 混合订阅 / CF 默认 CDN' : ''}
-              </Typography.Text>
+              <SubscriptionMetaBar sub={sub} totalCount={totalCount} />
             </div>
-            <div style={{ flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+
+            <div className="shrink-0 pt-0.5" onClick={(e) => e.stopPropagation()}>
               {isMobile ? (
                 <Space size={4}>
                   <Button
@@ -344,55 +557,27 @@ export default function SubscriptionsPage() {
                     type="primary"
                     icon={<ExportOutlined />}
                     aria-label={`导出 ${sub.name} 的订阅链接`}
-                    onClick={() => {
-                      const token = opts.useShareToken ? sub.shareToken : sub.token;
-                      if (!token) { message.error('订阅凭证缺失，请刷新页面'); return; }
-                      setLinkTarget(opts.useShareToken ? getShareFormats(token) : getFormats(token));
-                    }}
+                    onClick={exportLinks}
                   />
                   {!opts.readonly && (
-                    <Dropdown
-                      trigger={['click']}
-                      menu={{
-                        items: [
-                          ...(!isViewer ? [{ key: 'share', icon: <TeamOutlined />, label: '分享', onClick: () => setShareManagerId(sub.id) }] : []),
-                          { key: 'edit', icon: <EditOutlined />, label: '编辑', onClick: () => setEditTarget(sub) },
-                          { key: 'refresh', icon: <ReloadOutlined />, label: '刷新链接', onClick: () => confirmRefreshToken(sub) },
-                          { type: 'divider' as const },
-                          { key: 'delete', icon: <DeleteOutlined />, label: '删除', danger: true, onClick: () => confirmDelete(sub) },
-                        ],
-                      }}
-                    >
-                      <Button size="small" icon={<MoreOutlined />} />
+                    <Dropdown trigger={['click']} menu={{ items: overflowMenuItems }}>
+                      <Button size="small" icon={<MoreOutlined />} aria-label="更多操作" />
                     </Dropdown>
                   )}
                 </Space>
               ) : (
-                <Space size={4}>
+                <Space size={6}>
                   <Button
                     size="small"
                     type="primary"
                     icon={<ExportOutlined />}
                     aria-label={`导出 ${sub.name} 的订阅链接`}
-                    onClick={() => {
-                      const token = opts.useShareToken ? sub.shareToken : sub.token;
-                      if (!token) { message.error('订阅凭证缺失，请刷新页面'); return; }
-                      setLinkTarget(opts.useShareToken ? getShareFormats(token) : getFormats(token));
-                    }}
+                    onClick={exportLinks}
                   >
                     导出链接
                   </Button>
                   {!opts.readonly && (
                     <>
-                      {!isViewer && (
-                        <Button
-                          size="small"
-                          icon={<TeamOutlined />}
-                          onClick={() => setShareManagerId(sub.id)}
-                        >
-                          分享
-                        </Button>
-                      )}
                       <Button
                         size="small"
                         icon={<EditOutlined />}
@@ -400,22 +585,13 @@ export default function SubscriptionsPage() {
                       >
                         编辑
                       </Button>
-                      <Button
-                        size="small"
-                        icon={<ReloadOutlined />}
-                        loading={refreshTokenMutation.isPending}
-                        onClick={() => confirmRefreshToken(sub)}
-                      >
-                        刷新链接
-                      </Button>
-                      <Button
-                        size="small"
-                        danger
-                        icon={<DeleteOutlined />}
-                        onClick={() => confirmDelete(sub)}
-                      >
-                        删除
-                      </Button>
+                      <Dropdown trigger={['click']} menu={{ items: overflowMenuItems }}>
+                        <Button
+                          size="small"
+                          aria-label={`${sub.name} 更多操作`}
+                          icon={<MoreHorizontal size={14} aria-hidden="true" />}
+                        />
+                      </Dropdown>
                     </>
                   )}
                 </Space>
@@ -428,9 +604,9 @@ export default function SubscriptionsPage() {
     });
   }
 
-  const collapseStyle = { background: 'transparent', borderColor: token.colorBorderSecondary };
+  const collapseClassName =
+    '!rounded-lg !border-[var(--np-border-default)] !bg-[var(--np-bg-surface-1)] overflow-hidden';
 
-  // ── First-load skeleton ─────────────────────────────────────────────────────
   if (isLoading) {
     return <TableSkeleton rows={4} />;
   }
@@ -447,34 +623,42 @@ export default function SubscriptionsPage() {
           addLabel="新增订阅"
           onAdd={() => setCreateOpen(true)}
         />
-        <AppCard>
+        <div className="flex flex-col gap-6">
           {mine.length === 0 ? (
-            <EmptyState
-              title="还没有订阅"
-              description="创建订阅后可将一组节点打包成一个订阅链接，导入客户端即可使用"
-              actionLabel="新增订阅"
-              onAction={() => setCreateOpen(true)}
-            />
+            <div className="rounded-lg border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] py-8">
+              <EmptyState
+                title="还没有订阅"
+                description="创建订阅后可将一组节点打包成一个订阅链接，导入客户端即可使用"
+                actionLabel="新增订阅"
+                onAction={() => setCreateOpen(true)}
+              />
+            </div>
           ) : (
             <Collapse
               defaultActiveKey={mine.map((s) => s.id)}
               items={buildCollapseItems(mine, { readonly: false })}
-              style={collapseStyle}
+              className={collapseClassName}
             />
           )}
 
-          <Divider titlePlacement="start" style={{ marginTop: 32 }}>共享订阅</Divider>
-
-          {shared.length === 0 ? (
-            <EmptyState title="暂无分享给你的订阅" />
-          ) : (
-            <Collapse
-              defaultActiveKey={shared.map((s) => s.id)}
-              items={buildCollapseItems(shared, { readonly: true, useShareToken: true })}
-              style={collapseStyle}
-            />
-          )}
-        </AppCard>
+          <div>
+            <div className="mb-3 flex items-center gap-2 text-[12px] font-medium text-[var(--np-text-secondary)]">
+              <span>共享订阅</span>
+              <span className="h-px flex-1 bg-[var(--np-border-subtle)]" aria-hidden="true" />
+            </div>
+            {shared.length === 0 ? (
+              <div className="rounded-lg border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] py-6">
+                <EmptyState title="暂无分享给你的订阅" />
+              </div>
+            ) : (
+              <Collapse
+                defaultActiveKey={shared.map((s) => s.id)}
+                items={buildCollapseItems(shared, { readonly: true, useShareToken: true })}
+                className={collapseClassName}
+              />
+            )}
+          </div>
+        </div>
 
         <SubscriptionFormModal
           open={createOpen}
@@ -494,8 +678,7 @@ export default function SubscriptionsPage() {
           }}
         />
 
-        {/* Export links modal */}
-        <Modal open={!!linkTarget} footer={null} onCancel={() => setLinkTarget(null)} title="订阅链接" width={560} style={{ maxWidth: '95vw' }}>
+        <Modal open={!!linkTarget} footer={null} onCancel={() => setLinkTarget(null)} title="订阅链接" width={580} style={{ maxWidth: '95vw' }}>
           {linkTarget && <LinkTabs formats={linkTarget} />}
         </Modal>
       </>
@@ -513,22 +696,22 @@ export default function SubscriptionsPage() {
         extra={<Button href="/usage" icon={<TeamOutlined />}>使用观测</Button>}
         onAdd={() => setCreateOpen(true)}
       />
-      <AppCard>
-        {subs.length === 0 ? (
+      {subs.length === 0 ? (
+        <div className="rounded-lg border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] py-8">
           <EmptyState
             title="还没有订阅"
             description="创建订阅后可将一组节点打包成一个订阅链接，导入客户端即可使用"
             actionLabel="新增订阅"
             onAction={() => setCreateOpen(true)}
           />
-        ) : (
-          <Collapse
-            defaultActiveKey={subs.map((s) => s.id)}
-            items={buildCollapseItems(subs, { readonly: false })}
-            style={collapseStyle}
-          />
-        )}
-      </AppCard>
+        </div>
+      ) : (
+        <Collapse
+          defaultActiveKey={subs.map((s) => s.id)}
+          items={buildCollapseItems(subs, { readonly: false })}
+          className={collapseClassName}
+        />
+      )}
 
       <SubscriptionFormModal
         open={createOpen}
@@ -548,7 +731,6 @@ export default function SubscriptionsPage() {
         }}
       />
 
-      {/* Share manager modal */}
       <Modal
         open={!!shareManagerId}
         footer={null}
@@ -559,17 +741,16 @@ export default function SubscriptionsPage() {
       >
         {shareManagerId && (
           <>
-            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+            <p className="m-0 text-[13px] text-[var(--np-text-secondary)]">
               被分享的用户将获得专属链接，可导入到客户端使用。取消分享后专属链接立即失效。
-            </Typography.Text>
+            </p>
             <Divider style={{ margin: '12px 0' }} />
             <SubscriptionShareManager subscriptionId={shareManagerId} />
           </>
         )}
       </Modal>
 
-      {/* Export links modal */}
-      <Modal open={!!linkTarget} footer={null} onCancel={() => setLinkTarget(null)} title="订阅链接" width={560} style={{ maxWidth: '95vw' }}>
+      <Modal open={!!linkTarget} footer={null} onCancel={() => setLinkTarget(null)} title="订阅链接" width={580} style={{ maxWidth: '95vw' }}>
         {linkTarget && <LinkTabs formats={linkTarget} />}
       </Modal>
     </>
@@ -589,12 +770,12 @@ function LinkTabs({ formats }: { formats: SubFormat[] }) {
   const [showQr, setShowQr] = useState(isMobile);
 
   const qrToggle = (value: string, caption?: string) => (
-    <div style={{ textAlign: 'center' }}>
+    <div className="text-center">
       <Button type="link" size="small" onClick={() => setShowQr((v) => !v)}>
         {showQr ? '收起二维码' : '显示二维码'}
       </Button>
       {showQr && (
-        <div style={{ marginTop: 8 }}>
+        <div className="mt-2">
           <QrCard value={value} caption={caption} />
         </div>
       )}
@@ -608,42 +789,64 @@ function LinkTabs({ formats }: { formats: SubFormat[] }) {
         key: f.key,
         label: f.label,
         children: f.key === 'hiddify' ? (
-          <Space direction="vertical" style={{ width: '100%' }} size={16}>
-            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+          <Space orientation="vertical" style={{ width: '100%' }} size={16}>
+            <p className="m-0 text-[13px] leading-relaxed text-[var(--np-text-secondary)]">
               Hiddify 支持 iOS、Android、Windows、macOS 和 Linux。本入口使用 sing-box JSON，支持 TUIC 和 AnyTLS；sing-box 暂不支持 XHTTP，因此不会包含 XHTTP 节点。
-            </Typography.Text>
-            <div style={{ textAlign: 'center' }}>
+            </p>
+            <div className="text-center">
               <HiddifyImportButton url={f.url} />
             </div>
             {f.extra && <LinkBlock url={f.extra} label="订阅链接（手动添加时复制此链接）" />}
             {f.extra && (isMobile ? <QrCard value={f.extra} size={160} /> : qrToggle(f.extra))}
-            <div style={{ textAlign: 'center' }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                下载 Hiddify：<Typography.Link href="https://hiddify.com" target="_blank">hiddify.com</Typography.Link>
-              </Typography.Text>
+            <div className="text-center text-[12px] text-[var(--np-text-secondary)]">
+              下载 Hiddify：
+              <a
+                href="https://hiddify.com"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[var(--np-accent)] hover:underline"
+              >
+                hiddify.com
+              </a>
             </div>
           </Space>
         ) : f.key === 'homeproxy' ? (
           <HomeProxyTab url={f.url} />
         ) : (
-          <Space direction="vertical" style={{ width: '100%' }} size={16}>
+          <Space orientation="vertical" style={{ width: '100%' }} size={16}>
             {FORMAT_DESCRIPTIONS[f.key] && (
-              <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+              <p className="m-0 text-[13px] leading-relaxed text-[var(--np-text-secondary)]">
                 {FORMAT_DESCRIPTIONS[f.key]}
-              </Typography.Text>
+              </p>
             )}
             <LinkBlock url={f.url} label={f.key === 'xhttp' ? 'Clash / OpenClash XHTTP 链接' : '订阅链接'} />
-            {f.modern && f.compatible && <Collapse size="small" items={[{ key: 'compatibility', label: '未看到新节点？手动指定与兼容回退', children:
-              <Space direction="vertical" size={12} style={{ width: '100%' }}>
-                <LinkBlock url={f.modern} label="包含 XHTTP（已确认支持的客户端）" />
-                <LinkBlock url={f.compatible} label="兼容 / 回退链接（不含新 XHTTP CDN 节点）" />
-              </Space>,
-            }]} />}
+            {f.modern && f.compatible && (
+              <Collapse
+                size="small"
+                items={[
+                  {
+                    key: 'compatibility',
+                    label: '未看到新节点？手动指定与兼容回退',
+                    children: (
+                      <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+                        <LinkBlock url={f.modern} label="包含 XHTTP（已确认支持的客户端）" />
+                        <LinkBlock url={f.compatible} label="兼容 / 回退链接（不含新 XHTTP CDN 节点）" />
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            )}
             {f.key === 'xhttp' && f.extra && <LinkBlock url={f.extra} label="Shadowrocket / Xray Base64 链接" />}
-            {isMobile
-              ? <QrCard value={f.key === 'xhttp' && f.extra ? f.extra : f.url} size={160}
-                caption={f.key === 'xhttp' ? '扫码导入 Shadowrocket / Xray' : undefined} />
-              : qrToggle(f.url, f.key === 'xhttp' ? '扫码导入 Clash / OpenClash' : undefined)}
+            {isMobile ? (
+              <QrCard
+                value={f.key === 'xhttp' && f.extra ? f.extra : f.url}
+                size={160}
+                caption={f.key === 'xhttp' ? '扫码导入 Shadowrocket / Xray' : undefined}
+              />
+            ) : (
+              qrToggle(f.url, f.key === 'xhttp' ? '扫码导入 Clash / OpenClash' : undefined)
+            )}
           </Space>
         ),
       }))}
@@ -653,6 +856,12 @@ function LinkTabs({ formats }: { formats: SubFormat[] }) {
 
 const HOMEPROXY_PLUGIN_URL = 'https://github.com/tripplemay/nextpanel/releases/latest/download/luci-app-nextpanel_all.ipk';
 
+const HOMEPROXY_INSTALL_HIGHLIGHTS = [
+  { icon: Download, title: '下载 .ipk', desc: '架构无关插件' },
+  { icon: Upload, title: '上传安装', desc: 'LuCI 软件包页' },
+  { icon: Link2, title: '填入 URL', desc: '定期自动刷新' },
+] as const;
+
 const HOMEPROXY_STEPS = [
   '从上方下载 .ipk 文件',
   '进入路由器 LuCI → 系统 → 软件包 → 上传软件包，安装 .ipk',
@@ -661,102 +870,123 @@ const HOMEPROXY_STEPS = [
   '按插件内向导完成 HomeProxy 初次配置（透明代理模式、LAN 接口等）',
 ];
 
+const HOMEPROXY_RULE_STAGES = [
+  { key: 'ads', icon: ShieldBan, label: '广告屏蔽', tone: 'var(--np-status-error)' },
+  { key: 'cn', icon: MapPin, label: '国内直连', tone: 'var(--np-status-online)' },
+  { key: 'ai', icon: Sparkles, label: 'AI 服务代理', tone: 'var(--chart-4)' },
+  { key: 'media', icon: Tv, label: '流媒体代理', tone: 'var(--np-accent)' },
+  { key: 'fallback', icon: Globe, label: '其余走代理', tone: 'var(--np-text-secondary)' },
+] as const;
+
 function HomeProxyTab({ url }: { url: string }) {
-  const { token } = antdTheme.useToken();
   return (
-    <Space direction="vertical" style={{ width: '100%' }} size={16}>
-      <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+    <Space orientation="vertical" style={{ width: '100%' }} size={16}>
+      <p className="m-0 text-[13px] leading-relaxed text-[var(--np-text-secondary)]">
         {FORMAT_DESCRIPTIONS['homeproxy']}
-      </Typography.Text>
+      </p>
+
+      {/* 3 步图标安装导览 */}
+      <div className="grid grid-cols-3 gap-2">
+        {HOMEPROXY_INSTALL_HIGHLIGHTS.map((item, idx) => {
+          const Icon = item.icon;
+          return (
+            <div
+              key={item.title}
+              className="flex flex-col items-center gap-1 rounded-lg border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-2 py-2.5 text-center"
+            >
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[var(--np-bg-surface-1)] text-[var(--np-accent)]">
+                <Icon size={14} aria-hidden="true" />
+              </span>
+              <span className="text-[12px] font-medium text-[var(--np-text-primary)]">
+                {idx + 1}. {item.title}
+              </span>
+              <span className="text-[11px] text-[var(--np-text-muted)]">{item.desc}</span>
+            </div>
+          );
+        })}
+      </div>
 
       {/* Download plugin */}
       <div>
-        <Typography.Text strong style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
+        <span className="mb-2 block text-[13px] font-medium text-[var(--np-text-primary)]">
           第一步：下载路由器插件
-        </Typography.Text>
-        <Space wrap align="center">
-          <Button
-            type="primary"
-            icon={<DownloadOutlined />}
+        </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <a
             href={HOMEPROXY_PLUGIN_URL}
             target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md px-3.5 text-[13px] font-medium text-white transition-[filter] duration-150 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--np-accent)]"
+            style={{ background: 'var(--np-accent-solid-bg)' }}
           >
-            下载 luci-app-nextpanel.ipk
-          </Button>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <Download size={14} aria-hidden="true" />
+            <span>下载 luci-app-nextpanel.ipk</span>
+          </a>
+          <span className="text-[12px] text-[var(--np-text-secondary)]">
             适用于 OpenWrt 21.02+ / immortalwrt 23.05+，架构无关
-          </Typography.Text>
-        </Space>
+          </span>
+        </div>
       </div>
 
       {/* Config URL */}
       <div>
-        <Typography.Text strong style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
+        <span className="mb-2 block text-[13px] font-medium text-[var(--np-text-primary)]">
           第二步：在插件中填入配置 URL
-        </Typography.Text>
+        </span>
         <LinkBlock url={url} />
-        <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
+        <span className="mt-1.5 block text-[12px] text-[var(--np-text-secondary)]">
           包含完整分流规则，插件将自动定期拉取最新节点和规则
-        </Typography.Text>
+        </span>
       </div>
 
       {/* Setup guide */}
       <div>
-        <Typography.Text strong style={{ display: 'block', marginBottom: 10, fontSize: 13 }}>
+        <span className="mb-2.5 block text-[13px] font-medium text-[var(--np-text-primary)]">
           安装步骤
-        </Typography.Text>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        </span>
+        <ol className="m-0 flex list-none flex-col gap-2 p-0">
           {HOMEPROXY_STEPS.map((step, i) => (
-            <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+            <li key={step} className="flex items-start gap-2.5">
               <span
-                style={{
-                  width: 20,
-                  height: 20,
-                  borderRadius: '50%',
-                  background: token.colorPrimary,
-                  color: token.colorTextLightSolid,
-                  fontSize: 12,
-                  lineHeight: '20px',
-                  textAlign: 'center',
-                  flexShrink: 0,
-                }}
+                className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white tabular-nums"
+                style={{ background: 'var(--np-accent-solid-bg)' }}
               >
                 {i + 1}
               </span>
-              <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                {step}
-              </Typography.Text>
-            </div>
+              <span className="text-[13px] leading-snug text-[var(--np-text-secondary)]">{step}</span>
+            </li>
           ))}
-        </div>
+        </ol>
       </div>
 
-      {/* Routing rules info */}
-      <div
-        style={{
-          background: token.colorFillQuaternary,
-          border: `1px solid ${token.colorBorderSecondary}`,
-          borderRadius: token.borderRadiusLG,
-          padding: '12px 16px',
-        }}
-      >
-        <Typography.Text strong style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>
+      {/* Visual routing rule flow */}
+      <div className="rounded-lg border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] p-3.5">
+        <span className="mb-2.5 block text-[13px] font-medium text-[var(--np-text-primary)]">
           内置分流规则
-        </Typography.Text>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {[
-            { label: '🚫 广告屏蔽', color: 'red' },
-            { label: '🤖 AI 服务代理', color: 'purple' },
-            { label: '🎬 流媒体代理', color: 'blue' },
-            { label: '🇨🇳 国内直连', color: 'green' },
-            { label: '🌐 其余走代理', color: 'default' },
-          ].map((tag) => (
-            <Tag key={tag.label} color={tag.color} style={{ margin: 0 }}>{tag.label}</Tag>
-          ))}
+        </span>
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="list"
+          aria-label="分流规则匹配顺序"
+        >
+          {HOMEPROXY_RULE_STAGES.map((stage, idx) => {
+            const Icon = stage.icon;
+            return (
+              <div key={stage.key} role="listitem" className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] px-2 py-1 text-[12px] font-medium text-[var(--np-text-primary)]">
+                  <Icon size={13} style={{ color: stage.tone }} aria-hidden="true" />
+                  <span>{stage.label}</span>
+                </span>
+                {idx < HOMEPROXY_RULE_STAGES.length - 1 && (
+                  <ArrowRight size={12} className="text-[var(--np-text-muted)]" aria-hidden="true" />
+                )}
+              </div>
+            );
+          })}
         </div>
-        <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
+        <span className="mt-2.5 block text-[12px] text-[var(--np-text-secondary)]">
           规则集每日自动更新（geosite-cn、geoip-cn、Netflix、YouTube 等）；AI 服务规则随订阅刷新更新
-        </Typography.Text>
+        </span>
       </div>
     </Space>
   );
