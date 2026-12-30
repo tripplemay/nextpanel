@@ -13,6 +13,7 @@
     "@ant-design/icons": "^6.3.2",
     "@ant-design/nextjs-registry": "^1.3.0",
     "@base-ui/react": "^1.10.0",
+    "@lobehub/icons-static-svg": "1.107.0",
     "@nextpannel/shared": "workspace:*",
     "@number-flow/react": "^0.6.2",
     "@tanstack/react-query": "^5.62.16",
@@ -29,6 +30,7 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "recharts": "^3.7.0",
+    "simple-icons": "16.42.0",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
     "zustand": "^5.0.2"
