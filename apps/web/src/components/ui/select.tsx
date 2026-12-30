@@ -201,7 +201,13 @@ export function MultiSelect({
       disabled={disabled}
       inputValue={inputValue}
       onInputValueChange={(next) => setInputValue(next)}
-      onValueChange={(next) => onValueChange(next as string[])}
+      onValueChange={(next, eventDetails) => {
+        if (eventDetails.reason === 'escape-key') {
+          eventDetails.cancel();
+          return;
+        }
+        onValueChange(next as string[]);
+      }}
       items={filteredValues}
     >
       <div

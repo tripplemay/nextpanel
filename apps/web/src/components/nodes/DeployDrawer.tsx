@@ -73,6 +73,7 @@ export default function DeployDrawer({
         open={open}
         title={title}
         onClose={onClose}
+        maskClosable={deployStatus !== 'running'}
         footer={footer}
         width={1200}
         className="!top-0 !left-0 !h-[100dvh] !max-h-[100dvh] !w-screen !max-w-none !translate-x-0 !translate-y-0 !rounded-none !border-0"
@@ -88,6 +89,7 @@ export default function DeployDrawer({
       open={open}
       title={title}
       width={640}
+      maskClosable={deployStatus !== 'running'}
       onClose={onClose}
       footer={footer}
     >

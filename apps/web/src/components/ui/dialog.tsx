@@ -15,20 +15,27 @@ export interface DialogProps {
   /** Desktop max width in px (default 520) */
   width?: number;
   closable?: boolean;
+  maskClosable?: boolean;
   className?: string;
   bodyClassName?: string;
   children: ReactNode;
 }
 
-function shouldPreventEscapeDismiss(
+function shouldPreventDismiss(
   next: boolean,
   eventDetails: { reason: string; event: Event; cancel: () => void },
+  maskClosable: boolean,
 ): boolean {
-  if (next || eventDetails.reason !== 'escape-key') return false;
+  if (next) return false;
+  if (!maskClosable && eventDetails.reason === 'outside-press') {
+    eventDetails.cancel();
+    return true;
+  }
   if (
-    eventDetails.event.defaultPrevented ||
-    (typeof document !== 'undefined' &&
-      document.querySelector('[role="listbox"]') !== null)
+    eventDetails.reason === 'escape-key' &&
+    (eventDetails.event.defaultPrevented ||
+      (typeof document !== 'undefined' &&
+        document.querySelector('[role="listbox"]') !== null))
   ) {
     eventDetails.cancel();
     return true;
@@ -46,6 +53,7 @@ export function Dialog({
   footer,
   width = 520,
   closable = true,
+  maskClosable = true,
   className,
   bodyClassName,
   children,
@@ -54,13 +62,17 @@ export function Dialog({
     next: boolean,
     eventDetails: { reason: string; event: Event; cancel: () => void },
   ) => {
-    if (shouldPreventEscapeDismiss(next, eventDetails)) return;
+    if (shouldPreventDismiss(next, eventDetails, maskClosable)) return;
     onOpenChange?.(next);
     if (!next) onClose?.();
   };
 
   return (
-    <BaseDialog.Root open={open} onOpenChange={handleChange}>
+    <BaseDialog.Root
+      open={open}
+      onOpenChange={handleChange}
+      disablePointerDismissal={!maskClosable}
+    >
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className="fixed inset-0 z-[1000] bg-black/40 transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 dark:bg-black/65" />
         <BaseDialog.Popup
@@ -117,6 +129,7 @@ export interface DrawerProps {
   /** Desktop width for left/right drawer (px) */
   width?: number;
   closable?: boolean;
+  maskClosable?: boolean;
   className?: string;
   bodyClassName?: string;
   children: ReactNode;
@@ -133,6 +146,7 @@ export function Drawer({
   placement = 'right',
   width = 560,
   closable = true,
+  maskClosable = true,
   className,
   bodyClassName,
   children,
@@ -141,7 +155,7 @@ export function Drawer({
     next: boolean,
     eventDetails: { reason: string; event: Event; cancel: () => void },
   ) => {
-    if (shouldPreventEscapeDismiss(next, eventDetails)) return;
+    if (shouldPreventDismiss(next, eventDetails, maskClosable)) return;
     onOpenChange?.(next);
     if (!next) onClose?.();
   };
@@ -154,7 +168,11 @@ export function Drawer({
         : 'inset-y-0 right-0 h-full border-l data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full';
 
   return (
-    <BaseDialog.Root open={open} onOpenChange={handleChange}>
+    <BaseDialog.Root
+      open={open}
+      onOpenChange={handleChange}
+      disablePointerDismissal={!maskClosable}
+    >
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className="fixed inset-0 z-[1000] bg-black/40 transition-opacity duration-180 ease-[cubic-bezier(0.23,1,0.32,1)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 dark:bg-black/65" />
         <BaseDialog.Popup
