@@ -42,10 +42,12 @@ describe('node naming helpers (@nextpannel/shared)', () => {
     expect(countryCodeToZhName('INVALID')).toBeNull();
   });
 
-  it('resolves server region label via fallback chain', () => {
-    expect(resolveServerRegionLabel({ name: 'vps-01', region: 'US-West', countryCode: 'jp' })).toBe('🇯🇵 日本');
-    expect(resolveServerRegionLabel({ name: 'vps-01', region: 'hk', countryCode: null })).toBe('🇭🇰 香港');
-    expect(resolveServerRegionLabel({ name: 'vps-01', region: '美西机房', countryCode: null })).toBe('美西机房');
+  it('resolves server region label via fallback chain and appends server name by default', () => {
+    expect(resolveServerRegionLabel({ name: 'vps-01', region: 'US-West', countryCode: 'jp' })).toBe('🇯🇵 日本 (vps-01)');
+    expect(resolveServerRegionLabel({ name: 'vps-01', region: 'hk', countryCode: null })).toBe('🇭🇰 香港 (vps-01)');
+    expect(resolveServerRegionLabel({ name: 'vps-01', region: '美西机房', countryCode: null })).toBe('美西机房 (vps-01)');
+    expect(resolveServerRegionLabel({ name: 'United States · Los Angeles', region: 'US', countryCode: 'US' })).toBe('🇺🇸 美国 (Los Angeles)');
+    expect(resolveServerRegionLabel({ name: 'vps-01', region: 'JP', countryCode: 'JP' }, { includeServerName: false })).toBe('🇯🇵 日本');
     expect(resolveServerRegionLabel({ name: 'Fixture' })).toBe('Fixture');
     expect(resolveServerRegionLabel({ name: '  \n\t  ' })).toBe('节点');
   });
@@ -93,21 +95,25 @@ describe('node naming helpers (@nextpannel/shared)', () => {
     expect(extractSocksFragmentName('socks://user:secret@203.0.113.10:1080#\n\t')).toBeNull();
   });
 
-  it('builds direct and chain names and deduplicates with the smallest available suffix', () => {
+  it('builds direct and chain names with server identifiers and smallest collision suffix', () => {
     const jp = { name: 'vps-jp', region: 'JP', countryCode: 'JP' };
+    const jp2 = { name: 'Oracle-JP', region: 'JP', countryCode: 'JP' };
     const hk = { name: 'vps-hk', region: 'HK', countryCode: 'HK' };
+    const us = { name: 'United States · Los Angeles', region: 'US', countryCode: 'US' };
 
-    expect(buildSuggestedNodeName({ server: jp, preset: 'VLESS_REALITY' })).toBe('🇯🇵 日本 · VLESS-Reality');
+    expect(buildSuggestedNodeName({ server: jp, preset: 'VLESS_REALITY' })).toBe('🇯🇵 日本 (vps-jp) · VLESS-Reality');
+    expect(buildSuggestedNodeName({ server: jp2, preset: 'VLESS_REALITY' })).toBe('🇯🇵 日本 (Oracle-JP) · VLESS-Reality');
+    expect(buildSuggestedNodeName({ server: us, preset: 'HYSTERIA2' })).toBe('🇺🇸 美国 (Los Angeles) · Hysteria2');
     expect(buildSuggestedNodeName({
       server: jp,
       preset: 'VLESS_REALITY',
-      existingNames: ['🇯🇵 日本 · VLESS-Reality'],
-    })).toBe('🇯🇵 日本 · VLESS-Reality-2');
+      existingNames: ['🇯🇵 日本 (vps-jp) · VLESS-Reality'],
+    })).toBe('🇯🇵 日本 (vps-jp) · VLESS-Reality-2');
     expect(buildSuggestedNodeName({
       server: jp,
       preset: 'VLESS_REALITY',
-      existingNames: ['🇯🇵 日本 · VLESS-Reality', '🇯🇵 日本 · VLESS-Reality-3'],
-    })).toBe('🇯🇵 日本 · VLESS-Reality-2');
+      existingNames: ['🇯🇵 日本 (vps-jp) · VLESS-Reality', '🇯🇵 日本 (vps-jp) · VLESS-Reality-3'],
+    })).toBe('🇯🇵 日本 (vps-jp) · VLESS-Reality-2');
 
     expect(buildSuggestedNodeName({
       server: hk,
@@ -115,7 +121,7 @@ describe('node naming helpers (@nextpannel/shared)', () => {
       exitType: 'MANAGED_SERVER',
       exitServer: jp,
       preset: 'VLESS_WS_TLS',
-    })).toBe('🇭🇰 香港 → 🇯🇵 日本 · VLESS-WS-CDN');
+    })).toBe('🇭🇰 香港 (vps-hk) → 🇯🇵 日本 (vps-jp) · VLESS-WS-CDN');
 
     const socksName = buildSuggestedNodeName({
       server: hk,
@@ -124,7 +130,7 @@ describe('node naming helpers (@nextpannel/shared)', () => {
       socksUri: 'socks://alice:supersecret@198.51.100.77:1080#LA%20Residential',
       preset: 'VLESS_REALITY',
     });
-    expect(socksName).toBe('🇭🇰 香港 → LA Residential · VLESS-Reality');
+    expect(socksName).toBe('🇭🇰 香港 (vps-hk) → LA Residential · VLESS-Reality');
     expect(socksName).not.toContain('alice');
     expect(socksName).not.toContain('supersecret');
     expect(socksName).not.toContain('198.51.100.77');
@@ -135,14 +141,14 @@ describe('node naming helpers (@nextpannel/shared)', () => {
       exitType: 'SOCKS5',
       socksUri: 'socks://alice:supersecret@198.51.100.77:1080',
       preset: 'HYSTERIA2',
-    })).toBe('🇭🇰 香港 → SOCKS5 · Hysteria2');
+    })).toBe('🇭🇰 香港 (vps-hk) → SOCKS5 · Hysteria2');
 
     expect(buildSuggestedNodeName({
       server: hk,
       deployMode: 'chain',
       exitType: 'MANAGED_SERVER',
       preset: 'ANYTLS',
-    })).toBe('🇭🇰 香港 · AnyTLS');
+    })).toBe('🇭🇰 香港 (vps-hk) · AnyTLS');
   });
 
   it('clamps overly long names safely without splitting flag emojis or exceeding maxLength', () => {
@@ -219,32 +225,33 @@ describe('node naming helpers (@nextpannel/shared)', () => {
     expect(clashYaml).toContain('proxy-groups:');
   });
 
-  it('builds a collision-free batch rename plan while keeping already-conforming nodes', () => {
+  it('builds a collision-free batch rename plan and upgrades names lacking server suffixes', () => {
     const jp = { name: 'vps-jp', region: 'JP', countryCode: 'JP' };
+    const jp2 = { name: 'Oracle-JP', region: 'JP', countryCode: 'JP' };
     const hk = { name: 'vps-hk', region: 'HK', countryCode: 'HK' };
     const plan = buildBatchRenamePlan([
       {
-        id: 'n-new-jp',
+        id: 'n-old-format-jp',
+        name: '🇯🇵 日本 · VLESS-Reality',
+        createdAt: '2026-10-01T00:00:00.000Z',
+        server: jp,
+        protocol: 'VLESS',
+        transport: 'TCP',
+        tls: 'REALITY',
+      },
+      {
+        id: 'n-jp2',
         name: 'vps-jp-2',
         createdAt: '2026-10-02T00:00:00.000Z',
-        server: jp,
+        server: jp2,
         protocol: 'VLESS',
         transport: 'TCP',
         tls: 'REALITY',
       },
       {
-        id: 'n-already-jp',
-        name: '🇯🇵 日本 · VLESS-Reality',
+        id: 'n-already-hk',
+        name: '🇭🇰 香港 (vps-hk) · VLESS-WS-CDN',
         createdAt: '2026-10-03T00:00:00.000Z',
-        server: jp,
-        protocol: 'VLESS',
-        transport: 'TCP',
-        tls: 'REALITY',
-      },
-      {
-        id: 'n-old-hk',
-        name: 'vps-hk-1',
-        createdAt: '2026-10-01T00:00:00.000Z',
         server: hk,
         protocol: 'VLESS',
         transport: 'WS',
@@ -256,7 +263,7 @@ describe('node naming helpers (@nextpannel/shared)', () => {
         createdAt: '2026-10-04T00:00:00.000Z',
         server: hk,
         exitType: 'MANAGED_SERVER',
-        exitServer: jp,
+        exitServer: jp2,
         protocol: 'VLESS',
         transport: 'TCP',
         tls: 'REALITY',
@@ -265,27 +272,27 @@ describe('node naming helpers (@nextpannel/shared)', () => {
 
     expect(plan).toEqual([
       {
-        id: 'n-new-jp',
-        currentName: 'vps-jp-2',
-        suggestedName: '🇯🇵 日本 · VLESS-Reality-2',
-        changed: true,
-      },
-      {
-        id: 'n-already-jp',
+        id: 'n-old-format-jp',
         currentName: '🇯🇵 日本 · VLESS-Reality',
-        suggestedName: '🇯🇵 日本 · VLESS-Reality',
-        changed: false,
+        suggestedName: '🇯🇵 日本 (vps-jp) · VLESS-Reality',
+        changed: true,
       },
       {
-        id: 'n-old-hk',
-        currentName: 'vps-hk-1',
-        suggestedName: '🇭🇰 香港 · VLESS-WS-CDN',
+        id: 'n-jp2',
+        currentName: 'vps-jp-2',
+        suggestedName: '🇯🇵 日本 (Oracle-JP) · VLESS-Reality',
         changed: true,
+      },
+      {
+        id: 'n-already-hk',
+        currentName: '🇭🇰 香港 (vps-hk) · VLESS-WS-CDN',
+        suggestedName: '🇭🇰 香港 (vps-hk) · VLESS-WS-CDN',
+        changed: false,
       },
       {
         id: 'n-chain',
         currentName: 'vps-hk-2',
-        suggestedName: '🇭🇰 香港 → 🇯🇵 日本 · VLESS-Reality',
+        suggestedName: '🇭🇰 香港 (vps-hk) → 🇯🇵 日本 (Oracle-JP) · VLESS-Reality',
         changed: true,
       },
     ]);
@@ -293,7 +300,7 @@ describe('node naming helpers (@nextpannel/shared)', () => {
     const duplicateConforming = buildBatchRenamePlan([
       {
         id: 'n-1',
-        name: '🇯🇵 日本 · VLESS-Reality',
+        name: '🇯🇵 日本 (vps-jp) · VLESS-Reality',
         createdAt: '2026-10-01T00:00:00.000Z',
         server: jp,
         protocol: 'VLESS',
@@ -302,7 +309,7 @@ describe('node naming helpers (@nextpannel/shared)', () => {
       },
       {
         id: 'n-2',
-        name: '🇯🇵 日本 · VLESS-Reality',
+        name: '🇯🇵 日本 (vps-jp) · VLESS-Reality',
         createdAt: '2026-10-02T00:00:00.000Z',
         server: jp,
         protocol: 'VLESS',
@@ -310,15 +317,15 @@ describe('node naming helpers (@nextpannel/shared)', () => {
         tls: 'REALITY',
       },
     ]);
-    expect(duplicateConforming[0]).toMatchObject({ id: 'n-1', suggestedName: '🇯🇵 日本 · VLESS-Reality', changed: false });
-    expect(duplicateConforming[1]).toMatchObject({ id: 'n-2', suggestedName: '🇯🇵 日本 · VLESS-Reality-2', changed: true });
+    expect(duplicateConforming[0]).toMatchObject({ id: 'n-1', suggestedName: '🇯🇵 日本 (vps-jp) · VLESS-Reality', changed: false });
+    expect(duplicateConforming[1]).toMatchObject({ id: 'n-2', suggestedName: '🇯🇵 日本 (vps-jp) · VLESS-Reality-2', changed: true });
   });
 });
 
 describe('RenameNodeDto', () => {
   it('trims valid names and rejects blank, line-broken, and oversized names', async () => {
-    const valid = plainToInstance(RenameNodeDto, { name: '  🇯🇵 日本 · VLESS-Reality  ' });
-    expect(valid.name).toBe('🇯🇵 日本 · VLESS-Reality');
+    const valid = plainToInstance(RenameNodeDto, { name: '  🇯🇵 日本 (vps-jp) · VLESS-Reality  ' });
+    expect(valid.name).toBe('🇯🇵 日本 (vps-jp) · VLESS-Reality');
     expect(await validate(valid)).toHaveLength(0);
 
     for (const bad of ['', '   ', 'bad\nname', 'a'.repeat(129)]) {

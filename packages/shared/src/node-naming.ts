@@ -26,9 +26,15 @@ const PRESET_SHORT_LABELS: Record<string, string> = {
 };
 
 export interface NodeNamingServer {
+  id?: string | null;
   name?: string | null;
   region?: string | null;
   countryCode?: string | null;
+}
+
+export interface ResolveServerRegionOptions {
+  /** Include a short server name suffix when the label comes from a region/country code. Defaults to true. */
+  includeServerName?: boolean;
 }
 
 export interface NodeProtocolLabelInput {
@@ -51,6 +57,7 @@ export interface SuggestedNodeNameInput extends NodeProtocolLabelInput {
 }
 
 let cachedRegionDisplayNames: Intl.DisplayNames | null | undefined;
+let cachedEnglishRegionDisplayNames: Intl.DisplayNames | null | undefined;
 let cachedGraphemeSegmenter: Intl.Segmenter | null | undefined;
 
 function getRegionDisplayNames(): Intl.DisplayNames | null {
@@ -61,6 +68,16 @@ function getRegionDisplayNames(): Intl.DisplayNames | null {
     cachedRegionDisplayNames = null;
   }
   return cachedRegionDisplayNames;
+}
+
+function getEnglishRegionDisplayNames(): Intl.DisplayNames | null {
+  if (cachedEnglishRegionDisplayNames !== undefined) return cachedEnglishRegionDisplayNames;
+  try {
+    cachedEnglishRegionDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
+  } catch {
+    cachedEnglishRegionDisplayNames = null;
+  }
+  return cachedEnglishRegionDisplayNames;
 }
 
 function getGraphemeSegmenter(): Intl.Segmenter | null {
@@ -128,29 +145,80 @@ export function countryCodeToZhName(code: string | null | undefined): string | n
   }
 }
 
+function countryCodeToEnName(code: string | null | undefined): string | null {
+  const upper = normalizeIsoCountryCode(code);
+  if (!upper) return null;
+  const displayNames = getEnglishRegionDisplayNames();
+  if (!displayNames) return null;
+  try {
+    const localized = displayNames.of(upper);
+    if (!localized || localized === upper) return null;
+    return localized;
+  } catch {
+    return null;
+  }
+}
+
+function formatServerDisambiguator(server: NodeNamingServer, isoCode: string | null): string | null {
+  const rawName = cleanSegment(server.name);
+  if (!rawName) return null;
+  let short = rawName;
+  if (isoCode && rawName.includes('·')) {
+    const idx = rawName.indexOf('·');
+    const prefix = rawName.slice(0, idx).trim().toLowerCase();
+    const rest = rawName.slice(idx + 1).trim();
+    const enName = countryCodeToEnName(isoCode)?.toLowerCase();
+    const zhName = countryCodeToZhName(isoCode)?.toLowerCase();
+    if (rest && (prefix === enName || prefix === zhName || prefix === isoCode.toLowerCase())) {
+      short = rest;
+    }
+  }
+  return truncateByUtf16Units(short, 20) || null;
+}
+
 /**
  * Format a server's region label with fallback chain:
  * countryCode -> 2-letter ISO region -> custom region text -> server.name -> "节点".
+ * Appends a concise "(serverName)" suffix by default when the label comes from a
+ * region/country rather than falling back to server.name.
  */
-export function resolveServerRegionLabel(server?: NodeNamingServer | null): string {
+export function resolveServerRegionLabel(
+  server?: NodeNamingServer | null,
+  options?: ResolveServerRegionOptions,
+): string {
   const isoCode = normalizeIsoCountryCode(server?.countryCode)
     ?? normalizeIsoCountryCode(server?.region);
+  let baseLabel = '';
+  let fromRegion = false;
+
   if (isoCode) {
     const flag = countryCodeToFlag(isoCode);
     const zhName = countryCodeToZhName(isoCode);
-    if (flag && zhName) return `${flag} ${zhName}`;
-    if (flag) return `${flag} ${isoCode}`;
-    if (zhName) return zhName;
-    return isoCode;
+    if (flag && zhName) baseLabel = `${flag} ${zhName}`;
+    else if (flag) baseLabel = `${flag} ${isoCode}`;
+    else if (zhName) baseLabel = zhName;
+    else baseLabel = isoCode;
+    fromRegion = true;
+  } else {
+    const rawRegion = cleanSegment(server?.region);
+    if (rawRegion) {
+      baseLabel = truncateByUtf16Units(rawRegion, 20) || rawRegion;
+      fromRegion = true;
+    } else {
+      const rawName = cleanSegment(server?.name);
+      baseLabel = rawName ? (truncateByUtf16Units(rawName, 20) || rawName) : '节点';
+    }
   }
 
-  const rawRegion = cleanSegment(server?.region);
-  if (rawRegion) return truncateByUtf16Units(rawRegion, 20) || rawRegion;
+  const includeServerName = options?.includeServerName ?? true;
+  if (includeServerName && fromRegion && server) {
+    const disambiguator = formatServerDisambiguator(server, isoCode);
+    if (disambiguator && disambiguator.toLowerCase() !== baseLabel.toLowerCase()) {
+      return `${baseLabel} (${disambiguator})`;
+    }
+  }
 
-  const rawName = cleanSegment(server?.name);
-  if (rawName) return truncateByUtf16Units(rawName, 20) || rawName;
-
-  return '节点';
+  return baseLabel;
 }
 
 /** Format a concise protocol/access label from a preset key or raw node shape fields. */
