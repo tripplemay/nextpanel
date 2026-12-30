@@ -69,6 +69,18 @@ function getProviderInitial(name: string): string {
   return trimmed[0].toUpperCase();
 }
 
+function normalizeRegions(regions: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of regions) {
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
 export default function RecommendsPage() {
   const { isMobile } = useIsMobile();
   const [regionFilter, setRegionFilter] = useState<string | null>(null);
@@ -88,8 +100,8 @@ export default function RecommendsPage() {
     const set = new Set<string>();
     for (const cat of nonEmptyCategories) {
       for (const rel of cat.recommends) {
-        for (const r of rel.recommend.regions) {
-          if (r.trim()) set.add(r.trim());
+        for (const r of normalizeRegions(rel.recommend.regions)) {
+          set.add(r);
         }
       }
     }
@@ -101,7 +113,7 @@ export default function RecommendsPage() {
     return nonEmptyCategories
       .map((cat) => ({
         ...cat,
-        recommends: cat.recommends.filter((r) => r.recommend.regions.includes(regionFilter)),
+        recommends: cat.recommends.filter((r) => normalizeRegions(r.recommend.regions).includes(regionFilter)),
       }))
       .filter((cat) => cat.recommends.length > 0);
   }, [nonEmptyCategories, regionFilter]);
@@ -177,7 +189,7 @@ export default function RecommendsPage() {
                   </div>
 
                   <div className="mb-4 flex flex-1 flex-wrap content-start gap-1.5">
-                    {rec.regions.map((region) => (
+                    {normalizeRegions(rec.regions).map((region) => (
                       <span
                         key={region}
                         className="rounded-[4px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11.5px] text-[var(--np-text-secondary)]"
