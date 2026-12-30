@@ -1,15 +1,23 @@
 import dayjs from '@/lib/dayjs';
 
 /**
- * 语义状态色，与 AntD 默认 token 对齐（亮/暗主题下取值一致）。
- * 用于进度条、状态点、图表等 AntD 组件之外或需要自定义着色的场景。
+ * 语义状态色 —— 绑定 globals.css `--np-status-*` CSS 变量，
+ * 亮/暗双主题自动切换并均满足 WCAG 2.2 AA（>= 4.64:1）。
  */
 export const statusColors = {
-  success: '#52c41a',
-  warning: '#faad14',
-  error: '#ff4d4f',
-  info: '#1677ff',
-  neutral: '#8c8c8c',
+  success: 'var(--np-status-online)',
+  warning: 'var(--np-status-warn)',
+  error: 'var(--np-status-error)',
+  info: 'var(--np-status-info)',
+  neutral: 'var(--np-status-idle)',
+} as const;
+
+/**
+ * 白字实底按钮专用语义色（亮/暗双主题下与 `#ffffff` 均 >= 5.18:1，
+ * 避免暗色主题下 `--np-status-online` 变亮导致白字对比度跌至 2.41:1）。
+ */
+export const solidStatusColors = {
+  success: '#027e47',
 } as const;
 
 /** CPU/内存/磁盘使用率 → 颜色 */
