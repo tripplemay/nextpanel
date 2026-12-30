@@ -10,6 +10,7 @@ import {
   type ColumnDef,
   type SortingState,
   type PaginationState,
+  type Updater,
 } from '@tanstack/react-table';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -70,10 +71,25 @@ export function DataTable<TData>({
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const paginate = pageSize > 0;
-  const [pagination, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize: paginate ? pageSize : Math.max(1, data.length),
-  });
+  const [pageIndex, setPageIndex] = useState(0);
+
+  const effectivePageSize = paginate ? pageSize : Math.max(1, data.length);
+  const maxPageIndex = paginate ? Math.max(0, Math.ceil(data.length / effectivePageSize) - 1) : 0;
+  const safePageIndex = Math.min(pageIndex, maxPageIndex);
+
+  const pagination = useMemo<PaginationState>(
+    () => ({ pageIndex: safePageIndex, pageSize: effectivePageSize }),
+    [safePageIndex, effectivePageSize],
+  );
+
+  const handlePaginationChange = (updater: Updater<PaginationState>) => {
+    if (!paginate) {
+      setPageIndex(0);
+      return;
+    }
+    const next = typeof updater === 'function' ? updater(pagination) : updater;
+    setPageIndex(Math.max(0, Math.min(next.pageIndex, maxPageIndex)));
+  };
 
   const resolvedColumns = useMemo(() => columns, [columns]);
 
@@ -86,7 +102,7 @@ export function DataTable<TData>({
       ...(paginate ? { pagination } : {}),
     },
     onSortingChange: setSorting,
-    onPaginationChange: setPagination,
+    onPaginationChange: handlePaginationChange,
     getCoreRowModel: getCoreRowModel(),
     ...(enableSorting ? { getSortedRowModel: getSortedRowModel() } : {}),
     ...(paginate ? { getPaginationRowModel: getPaginationRowModel() } : {}),
