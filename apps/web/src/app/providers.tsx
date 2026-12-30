@@ -15,9 +15,11 @@ function ThemedApp({ children }: { children: React.ReactNode }) {
         {children}
         <Toaster
           theme={resolvedMode}
-          position="top-right"
+          position="bottom-center"
+          offset={20}
+          mobileOffset={{ bottom: 76, left: 12, right: 12 }}
           closeButton
-          toastOptions={{ className: 'np-toast' }}
+          toastOptions={{ className: 'np-toast', duration: 3500 }}
         />
       </ConfirmProvider>
     </TooltipProvider>
