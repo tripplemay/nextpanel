@@ -1,96 +1,93 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Table, Tag, Space, Switch, Dropdown, Typography, Collapse, Empty, Tooltip, theme as antdTheme } from 'antd';
-import { useIsMobile } from '@/hooks/useIsMobile';
-import { ApiOutlined, ShareAltOutlined, FileTextOutlined, EditOutlined, CloudUploadOutlined, EllipsisOutlined, DeleteOutlined, GlobalOutlined, PlusOutlined } from '@ant-design/icons';
-import ServerTagList from '@/components/servers/ServerTagList';
+import { App, Button, Tag, Space, Switch, Dropdown, Typography, Collapse, Empty, Tooltip } from 'antd';
+import { EllipsisOutlined } from '@ant-design/icons';
+import {
+  Activity,
+  ArrowRight,
+  CloudUpload,
+  FileText,
+  Globe,
+  Pencil,
+  Plus,
+  Share2,
+  Trash2,
+} from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMobile } from '@/hooks/useIsMobile';
+import ServerTagList from '@/components/servers/ServerTagList';
 import { nodesApi, serversApi } from '@/lib/api';
+import { formatBytes, formatTimeAgo } from '@/lib/format';
 import NodePresetModal from '@/components/nodes/NodePresetModal';
 import BatchRenameModal from '@/components/nodes/BatchRenameModal';
 import NodePort from '@/components/nodes/NodePort';
 import PageHeader from '@/components/common/PageHeader';
 import StatusTag from '@/components/common/StatusTag';
-import AppCard from '@/components/common/AppCard';
 import EmptyState from '@/components/common/EmptyState';
 import { TableSkeleton } from '@/components/common/skeletons';
-import { statusColors } from '@/theme/semantic';
-import { useThemeTokens } from '@/theme/ThemeContext';
+import { DataTable, type DataTableColumnMeta } from '@/components/ui/data-table';
+import { SplitBar, StatusDotLabel, type StatusTone } from '@/components/ui/atoms';
 import { useNodeActions } from '@/hooks/useNodeActions';
-import type { Node, Server } from '@/types/api';
-import type { ColumnType } from 'antd/es/table';
+import type { Node } from '@/types/api';
 
-/** 状态点脉冲动画（inline style 不支持 @keyframes，用 <style> 注入） */
-const STATUS_DOT_CSS = `
-.np-status-dot {
-  transition: background-color 0.2s ease;
-}
-.np-status-dot-pulse {
-  animation: np-status-dot-pulse 1.2s ease-in-out infinite;
-}
-@keyframes np-status-dot-pulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.6); opacity: 0.45; }
-}
-`;
-
-/** 通用状态点：颜色取自语义色板；pulse 用于"测试中"等进行中状态 */
-function StatusDot({ color, pulse = false }: { color: string; pulse?: boolean }) {
-  return (
-    <span
-      className={pulse ? 'np-status-dot np-status-dot-pulse' : 'np-status-dot'}
-      style={{
-        display: 'inline-block',
-        width: 8,
-        height: 8,
-        borderRadius: '50%',
-        background: color,
-        flexShrink: 0,
-      }}
-    />
-  );
+function serverStatusTone(status: string): StatusTone {
+  if (status === 'ONLINE') return 'online';
+  if (status === 'OFFLINE' || status === 'ERROR') return 'error';
+  if (status === 'DELETING') return 'warn';
+  return 'idle';
 }
 
-/** 服务器状态 → 语义色 */
-function serverStatusColor(status: string): string {
-  if (status === 'ONLINE') return statusColors.success;
-  if (status === 'OFFLINE' || status === 'ERROR') return statusColors.error;
-  if (status === 'DELETING') return statusColors.warning;
-  return statusColors.neutral;
+function formatTraffic(bytes: number, hasStats: boolean): string {
+  if (!hasStats) return '—';
+  if (bytes <= 0) return '0 B';
+  return formatBytes(bytes);
 }
 
-function formatBytes(bytes: number, hasStats: boolean): string {
-  if (!hasStats) return '-';
-  if (bytes < 1024) return `${bytes}B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)}GB`;
-}
-
-function formatTimeAgo(isoString: string | null): string {
-  if (!isoString) return '';
-  const diff = Date.now() - new Date(isoString).getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return '刚刚';
-  if (minutes < 60) return `${minutes}分钟前`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}小时前`;
-  return `${Math.floor(hours / 24)}天前`;
+/** 紧凑链式胶囊：SG → JP / SG → SOCKS5 */
+function ChainPill({ node }: { node: Node }) {
+  if (node.exitServer) {
+    const entryCode = node.server?.countryCode?.toLowerCase();
+    const exitCode = node.exitServer.countryCode?.toLowerCase();
+    return (
+      <Tooltip title={`链式 → ${node.exitServer.name}`}>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--np-text-secondary)]">
+          {entryCode ? (
+            <span className={`fi fi-${entryCode} fis size-3 rounded-full`} aria-hidden="true" />
+          ) : (
+            <span className="font-mono">{node.server?.region?.slice(0, 2) ?? '入'}</span>
+          )}
+          <ArrowRight className="size-2.5 text-[var(--np-text-muted)]" strokeWidth={2} aria-hidden="true" />
+          {exitCode ? (
+            <span className={`fi fi-${exitCode} fis size-3 rounded-full`} aria-hidden="true" />
+          ) : null}
+          <span className="max-w-[72px] truncate">{node.exitServer.name}</span>
+        </span>
+      </Tooltip>
+    );
+  }
+  if (node.exitType === 'SOCKS5') {
+    const label = node.socksExitName ?? 'SOCKS5';
+    return (
+      <Tooltip title={`链式 → ${label}`}>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--np-text-secondary)]">
+          <ArrowRight className="size-2.5 text-[var(--np-text-muted)]" strokeWidth={2} aria-hidden="true" />
+          <span className="max-w-[76px] truncate font-mono">{label}</span>
+        </span>
+      </Tooltip>
+    );
+  }
+  return null;
 }
 
 export default function NodesPage() {
   const { message, modal } = App.useApp();
   const qc = useQueryClient();
-  const { token } = antdTheme.useToken();
-  const tokens = useThemeTokens();
 
-  // Modals
   const [presetModalOpen, setPresetModalOpen] = useState(false);
   const [presetServerId, setPresetServerId] = useState<string | undefined>(undefined);
   const [batchRenameOpen, setBatchRenameOpen] = useState(false);
-
-  // Collapse state: track collapsed server IDs
   const [collapsedIds, setCollapsedIds] = useState<string[]>([]);
 
   const { isMobile, isTablet } = useIsMobile();
@@ -99,7 +96,7 @@ export default function NodesPage() {
     queryKey: ['nodes'],
     queryFn: () => nodesApi.list().then((r) => r.data),
     staleTime: 2 * 60 * 1000,
-    refetchInterval: query => query.state.data?.some(node => node.publicPort != null) ? 30_000 : false,
+    refetchInterval: (query) => (query.state.data?.some((node) => node.publicPort != null) ? 30_000 : false),
   });
 
   const { data: servers, isLoading: serversLoading } = useQuery({
@@ -112,7 +109,7 @@ export default function NodesPage() {
     if (isError) void message.error('加载节点失败');
   }, [isError, message]);
 
-  const nodes = data ?? [];
+  const nodes = useMemo(() => data ?? [], [data]);
   const nodeActions = useNodeActions({ nodes });
   const {
     testResults,
@@ -125,13 +122,12 @@ export default function NodesPage() {
     openRename,
     openEgressPolicy,
     openXhttpProfile,
+    testNode,
+    toggleNode,
+    openShare,
+    openLogs,
   } = nodeActions;
-  const testMutation = { mutate: nodeActions.testNode };
-  const toggleMutation = { mutate: nodeActions.toggleNode };
-  const setShareNode = nodeActions.openShare;
-  const setLogNode = nodeActions.openLogs;
 
-  // Group nodes by server
   const groups = useMemo(() => {
     if (!servers) return [];
     const nodesByServer = new Map<string, Node[]>();
@@ -145,241 +141,287 @@ export default function NodesPage() {
       nodes: nodesByServer.get(server.id) ?? [],
     }));
   }, [servers, nodes]);
-  // All servers expanded by default; track collapsed ones
+
   const activeKeys = useMemo(
     () => groups.map((g) => g.server.id).filter((id) => !collapsedIds.includes(id)),
     [groups, collapsedIds],
   );
+
+  const summary = useMemo(() => {
+    let running = 0;
+    let stopped = 0;
+    let error = 0;
+    let pending = 0;
+    let chainCount = 0;
+    let maxTraffic = 0;
+
+    for (const n of nodes) {
+      if (n.exitServerId || n.exitType === 'SOCKS5') chainCount++;
+      const total = (n.trafficUpBytes ?? 0) + (n.trafficDownBytes ?? 0);
+      if (n.statsPort !== null && total > maxTraffic) maxTraffic = total;
+
+      if (!n.enabled || n.status === 'STOPPED') stopped++;
+      else if (n.status === 'RUNNING') running++;
+      else if (n.status === 'ERROR') error++;
+      else pending++;
+    }
+
+    return { running, stopped, error, pending, chainCount, maxTraffic };
+  }, [nodes]);
 
   function openPresetForServer(serverId: string) {
     setPresetServerId(serverId);
     setPresetModalOpen(true);
   }
 
-  const columns: ColumnType<Node>[] = useMemo(() => [
-    {
-      title: '名称',
-      dataIndex: 'name',
-      ellipsis: true,
-      render: (_: unknown, r: Node) => (
-        <Space size={4}>
-          <span>{r.name}</span>
-          {r.exitServer && <Tag color="purple" style={{ margin: 0 }}>链式 → {r.exitServer.name}</Tag>}
-          {r.exitType === 'SOCKS5' && (
-            <Tag color="cyan" style={{ margin: 0, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              链式 → {r.socksExitName ?? 'SOCKS5'}
-            </Tag>
-          )}
-        </Space>
-      ),
-    },
-    {
-      title: '协议',
-      render: (_: unknown, r) => (
-        <Space size={4}>
-          <Tag color="blue">{r.protocol}</Tag>
-          {r.transport && <Tag>{r.transport}</Tag>}
-          {r.tls !== 'NONE' && <Tag color="green">{r.tls}</Tag>}
-          {r.egressIpPolicy === 'IPV4_ONLY' && <Tag color="green">IPv4</Tag>}
-        </Space>
-      ),
-    },
-    { title: '连接 / 回源端口', key: 'port', width: 150, render: (_, node) => <NodePort node={node} /> },
-    {
-      title: '状态',
-      width: 90,
-      render: (_: unknown, r) => <StatusTag status={r.status} enabled={r.enabled} />,
-    },
-    {
-      title: '启用',
-      width: 70,
-      render: (_: unknown, r) => (
-        <Switch
-          size="small"
-          checked={r.enabled}
-          loading={togglingId === r.id}
-          onChange={() => toggleMutation.mutate(r.id)}
-        />
-      ),
-    },
-    {
-      title: <Tooltip title="自上次部署/重启起累计上传流量">↑上传</Tooltip>,
-      width: 90,
-      render: (_: unknown, r) => formatBytes(r.trafficUpBytes, r.statsPort !== null),
-    },
-    {
-      title: <Tooltip title="自上次部署/重启起累计下载流量">↓下载</Tooltip>,
-      width: 90,
-      render: (_: unknown, r) => formatBytes(r.trafficDownBytes, r.statsPort !== null),
-    },
-    {
-      title: '连通性',
-      width: 90,
-      render: (_: unknown, r) => {
-        const sessionResult = testResults[r.id];
-        const isTestingThis = testingId === r.id || (batchTesting && !sessionResult);
-
-        if (isTestingThis) {
-          return (
-            <Space size={6}>
-              <StatusDot color={statusColors.info} pulse />
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>测试中</Typography.Text>
-            </Space>
-          );
-        }
-
-        if (sessionResult) {
-          if (sessionResult.reachable) {
-            return (
-              <Space direction="vertical" size={2}>
-                <Space size={6}>
-                  <StatusDot color={statusColors.success} />
-                  <Tag color="green" style={{ marginRight: 0 }}>{sessionResult.latency}ms</Tag>
-                </Space>
-                <Typography.Text type="secondary" style={{ fontSize: 11 }}>{formatTimeAgo(sessionResult.testedAt)}</Typography.Text>
-              </Space>
-            );
-          }
-          return (
-            <Space size={6}>
-              <StatusDot color={statusColors.error} />
-              <Tag color="red" style={{ marginRight: 0 }}>失败</Tag>
-            </Space>
-          );
-        }
-
-        if (r.lastTestedAt) {
-          if (r.lastReachable) {
-            return (
-              <Space direction="vertical" size={2}>
-                <Space size={6}>
-                  <StatusDot color={statusColors.success} />
-                  <Tag color="green" style={{ marginRight: 0 }}>{r.lastLatency}ms</Tag>
-                </Space>
-                <Typography.Text type="secondary" style={{ fontSize: 11 }}>{formatTimeAgo(r.lastTestedAt)}</Typography.Text>
-              </Space>
-            );
-          }
-          return (
-            <Space direction="vertical" size={2}>
-              <Space size={6}>
-                <StatusDot color={statusColors.error} />
-                <Tag color="red" style={{ marginRight: 0 }}>失败</Tag>
-              </Space>
-              <Typography.Text type="secondary" style={{ fontSize: 11 }}>{formatTimeAgo(r.lastTestedAt)}</Typography.Text>
-            </Space>
-          );
-        }
-
-        return <Tag>未测试</Tag>;
+  function buildMoreItems(record: Node) {
+    return [
+      ...(record.protocol === 'VLESS' && record.transport === 'XHTTP' && record.tls === 'TLS'
+        ? [{
+            key: 'xhttp-profile',
+            icon: <Pencil className="size-3.5" strokeWidth={1.75} />,
+            label: 'XHTTP 传输设置',
+            onClick: () => openXhttpProfile(record),
+          }]
+        : []),
+      {
+        key: 'deploy',
+        icon: <CloudUpload className="size-3.5" strokeWidth={1.75} />,
+        label: '部署',
+        onClick: () => openDeploy(record),
       },
-    },
-    {
-      title: '操作',
-      width: isMobile ? 48 : 160,
-      render: (_: unknown, record) => {
-        const moreItems = [
-          ...(record.protocol === 'VLESS' && record.transport === 'XHTTP' && record.tls === 'TLS' ? [{
-            key: 'xhttp-profile', icon: <EditOutlined />, label: 'XHTTP 传输设置', onClick: () => openXhttpProfile(record),
-          }] : []),
-          {
-            key: 'deploy',
-            icon: <CloudUploadOutlined />,
-            label: '部署',
-            onClick: () => openDeploy(record),
-          },
-          {
-            key: 'log',
-            icon: <FileTextOutlined />,
-            label: '日志',
-            onClick: () => setLogNode(record),
-          },
-          {
-            key: 'egress-policy',
-            icon: <GlobalOutlined />,
-            label: '出口 IP 策略',
-            disabled: (record.implementation ?? 'XRAY') !== 'XRAY',
-            onClick: () => openEgressPolicy(record),
-          },
-          {
-            key: 'rename',
-            icon: <EditOutlined />,
-            label: '重命名',
-            onClick: () => openRename(record),
-          },
-          { type: 'divider' as const },
-          {
-            key: 'delete',
-            icon: <DeleteOutlined />,
-            label: '删除',
-            danger: true,
-            onClick: () => {
-              modal.confirm({
-                title: '确认删除该节点？',
-                content: '将同步停止并移除代理服务器上的对应服务',
-                okText: '删除',
-                okType: 'danger',
-                cancelText: '取消',
-                onOk: () => openDelete(record),
-              });
-            },
-          },
-        ];
-
-        if (isMobile) {
-          return (
-            <Dropdown
-              menu={{
-                items: [
-                  { key: 'share', icon: <ShareAltOutlined />, label: '分享', onClick: () => setShareNode(record) },
-                  { key: 'test', icon: <ApiOutlined />, label: '测试', onClick: () => testMutation.mutate(record.id) },
-                  ...moreItems,
-                ],
-              }}
-              trigger={['click']}
-            >
-              <Button size="small" icon={<EllipsisOutlined />} />
-            </Dropdown>
-          );
-        }
-
-        return (
-          <Space size={4}>
-            <Button
-              size="small"
-              icon={<ShareAltOutlined />}
-              onClick={() => setShareNode(record)}
-            >
-              分享
-            </Button>
-            <Button
-              size="small"
-              icon={<ApiOutlined />}
-              loading={testingId === record.id}
-              onClick={() => testMutation.mutate(record.id)}
-            >
-              测试
-            </Button>
-            <Dropdown menu={{ items: moreItems }} trigger={['click']}>
-              <Button size="small" icon={<EllipsisOutlined />} />
-            </Dropdown>
-          </Space>
-        );
+      {
+        key: 'log',
+        icon: <FileText className="size-3.5" strokeWidth={1.75} />,
+        label: '日志',
+        onClick: () => openLogs(record),
       },
-    },
+      {
+        key: 'egress-policy',
+        icon: <Globe className="size-3.5" strokeWidth={1.75} />,
+        label: '出口 IP 策略',
+        disabled: (record.implementation ?? 'XRAY') !== 'XRAY',
+        onClick: () => openEgressPolicy(record),
+      },
+      {
+        key: 'rename',
+        icon: <Pencil className="size-3.5" strokeWidth={1.75} />,
+        label: '重命名',
+        onClick: () => openRename(record),
+      },
+      { type: 'divider' as const },
+      {
+        key: 'delete',
+        icon: <Trash2 className="size-3.5" strokeWidth={1.75} />,
+        label: '删除',
+        danger: true,
+        onClick: () => {
+          modal.confirm({
+            title: '确认删除该节点？',
+            content: '将同步停止并移除代理服务器上的对应服务',
+            okText: '删除',
+            okType: 'danger',
+            cancelText: '取消',
+            onOk: () => openDelete(record),
+          });
+        },
+      },
+    ];
+  }
 
-  ], [isMobile, testResults, testingId, batchTesting, togglingId, toggleMutation, testMutation, modal, openDeploy, openDelete, openRename, openEgressPolicy, openXhttpProfile]);
+  function renderConnectivity(r: Node) {
+    const sessionResult = testResults[r.id];
+    const isTestingThis = testingId === r.id || (batchTesting && !sessionResult);
 
-  // Tablet: hide low-priority columns; mobile uses card layout (table not rendered)
-  const TABLET_KEEP_COLUMNS = new Set(['名称', '协议', '状态', '启用', '连通性', '操作']);
-  const visibleColumns = isTablet
-    ? columns.filter((c) => typeof c.title === 'string' && TABLET_KEEP_COLUMNS.has(c.title))
-    : columns;
+    if (isTestingThis) {
+      return <StatusDotLabel tone="info" label="测试中" pulse pill />;
+    }
 
-  const batchTestButton = (
+    const source = sessionResult
+      ? { reachable: sessionResult.reachable, latency: sessionResult.latency, testedAt: sessionResult.testedAt }
+      : r.lastTestedAt
+        ? { reachable: r.lastReachable, latency: r.lastLatency, testedAt: r.lastTestedAt }
+        : null;
+
+    if (!source) {
+      return <StatusDotLabel tone="idle" label="未测试" className="text-[12px] text-[var(--np-text-muted)]" />;
+    }
+
+    const tone: StatusTone = source.reachable
+      ? source.latency != null && source.latency > 150
+        ? 'warn'
+        : 'online'
+      : 'error';
+    const label = source.reachable ? `${source.latency}ms` : '失败';
+
+    return (
+      <div className="flex flex-col items-start gap-0.5">
+        <StatusDotLabel tone={tone} label={label} className="font-mono text-[12px] tabular-nums" />
+        <span className="text-[11px] text-[var(--np-text-muted)] tabular-nums">
+          {formatTimeAgo(source.testedAt, '')}
+        </span>
+      </div>
+    );
+  }
+
+  const columns: ColumnDef<Node, unknown>[] = useMemo(() => {
+    const base: ColumnDef<Node, unknown>[] = [
+      {
+        id: 'name',
+        header: '名称',
+        meta: { minWidth: 190 } satisfies DataTableColumnMeta,
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 truncate text-[13px] font-medium text-[var(--np-text-primary)]" title={r.name}>
+                {r.name}
+              </span>
+              <ChainPill node={r} />
+            </div>
+          );
+        },
+      },
+      {
+        id: 'protocol',
+        header: '协议',
+        meta: { width: 145 } satisfies DataTableColumnMeta,
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="rounded-[4px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--np-text-primary)]">
+                {r.protocol}
+              </span>
+              {r.transport && (
+                <span className="rounded-[4px] border border-[var(--np-border-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--np-text-secondary)]">
+                  {r.transport}
+                </span>
+              )}
+              {r.tls !== 'NONE' && (
+                <span className="rounded-[4px] border border-[var(--np-border-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--np-status-online)]">
+                  {r.tls}
+                </span>
+              )}
+              {r.egressIpPolicy === 'IPV4_ONLY' && (
+                <span className="rounded-[4px] border border-[var(--np-border-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--np-text-muted)]">
+                  IPv4
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'port',
+        header: '端口 / 回源',
+        meta: { width: 136 } satisfies DataTableColumnMeta,
+        cell: ({ row }) => <NodePort node={row.original} />,
+      },
+      {
+        id: 'status',
+        header: '状态 / 启用',
+        meta: { width: 138 } satisfies DataTableColumnMeta,
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <div className="flex items-center gap-2">
+              <StatusTag status={r.status} enabled={r.enabled} />
+              <Switch
+                size="small"
+                checked={r.enabled}
+                loading={togglingId === r.id}
+                aria-label={`${r.name} 启用状态`}
+                onChange={() => toggleNode(r.id)}
+              />
+            </div>
+          );
+        },
+      },
+      {
+        id: 'traffic',
+        header: () => (
+          <Tooltip title="自上次部署/重启起累计上传 / 下载流量">
+            <span>↑ / ↓ 流量</span>
+          </Tooltip>
+        ),
+        meta: { width: 140, align: 'right' } satisfies DataTableColumnMeta,
+        cell: ({ row }) => {
+          const r = row.original;
+          const hasStats = r.statsPort !== null;
+          if (!hasStats) {
+            return <span className="font-mono text-[12px] text-[var(--np-text-muted)]">—</span>;
+          }
+          const total = (r.trafficUpBytes ?? 0) + (r.trafficDownBytes ?? 0);
+          const upPct = summary.maxTraffic > 0 ? ((r.trafficUpBytes ?? 0) / summary.maxTraffic) * 100 : 0;
+          const downPct = summary.maxTraffic > 0 ? ((r.trafficDownBytes ?? 0) / summary.maxTraffic) * 100 : 0;
+          return (
+            <div className="ml-auto flex w-[112px] flex-col items-end gap-0.5">
+              <div className="flex flex-col items-end whitespace-nowrap font-mono text-[11px] leading-tight tabular-nums">
+                <span className="text-[var(--chart-2)]">↑ {formatTraffic(r.trafficUpBytes, true)}</span>
+                <span className="text-[var(--chart-1)]">↓ {formatTraffic(r.trafficDownBytes, true)}</span>
+              </div>
+              <div className="flex h-[4px] w-full overflow-hidden rounded-full bg-[var(--np-bg-surface-2)]" aria-hidden="true">
+                {total > 0 && (
+                  <>
+                    <span style={{ width: `${upPct}%`, background: 'var(--chart-2)' }} />
+                    <span style={{ width: `${downPct}%`, background: 'var(--chart-1)' }} />
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'connectivity',
+        header: '连通性',
+        meta: { width: 112 } satisfies DataTableColumnMeta,
+        cell: ({ row }) => renderConnectivity(row.original),
+      },
+      {
+        id: 'actions',
+        header: '操作',
+        meta: { width: 174, sticky: 'right', align: 'right' } satisfies DataTableColumnMeta,
+        cell: ({ row }) => {
+          const record = row.original;
+          return (
+            <Space size={4}>
+              <Button
+                size="small"
+                icon={<Share2 className="size-3.5" strokeWidth={1.75} />}
+                onClick={() => openShare(record)}
+              >
+                分享
+              </Button>
+              <Button
+                size="small"
+                icon={<Activity className="size-3.5" strokeWidth={1.75} />}
+                loading={testingId === record.id}
+                onClick={() => testNode(record.id)}
+              >
+                测试
+              </Button>
+              <Dropdown menu={{ items: buildMoreItems(record) }} trigger={['click']}>
+                <Button size="small" aria-label="更多操作" icon={<EllipsisOutlined />} />
+              </Dropdown>
+            </Space>
+          );
+        },
+      },
+    ];
+
+    if (isTablet) {
+      const keep = new Set(['name', 'protocol', 'status', 'connectivity', 'actions']);
+      return base.filter((c) => c.id && keep.has(c.id));
+    }
+    return base;
+  }, [isTablet, testResults, testingId, batchTesting, togglingId, summary.maxTraffic]);
+
+  const batchButtons = (
     <Space size={8}>
       <Button
-        icon={<EditOutlined />}
+        icon={<Pencil className="size-3.5" strokeWidth={1.75} />}
         aria-label="批量重命名"
         disabled={nodes.length === 0}
         onClick={() => setBatchRenameOpen(true)}
@@ -387,7 +429,7 @@ export default function NodesPage() {
         {!isMobile && '批量重命名'}
       </Button>
       <Button
-        icon={<ApiOutlined />}
+        icon={<Activity className="size-3.5" strokeWidth={1.75} />}
         aria-label={batchTesting ? '停止接收测试结果' : '批量测试'}
         onClick={() => void nodeActions.startBatchTest()}
       >
@@ -401,47 +443,33 @@ export default function NodesPage() {
   const collapseItems = groups.map(({ server, nodes: serverNodes }) => ({
     key: server.id,
     label: (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, flexWrap: 'wrap', rowGap: 4 }}>
-        {/* 主标题：国旗 + 服务器名 */}
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
+        <span className="inline-flex min-w-0 items-center gap-2">
           {server.countryCode && (
             <span
-              className={`fi fi-${server.countryCode.toLowerCase()} fis`}
-              style={{ width: 20, height: 20, borderRadius: '50%', flexShrink: 0 }}
+              className={`fi fi-${server.countryCode.toLowerCase()} fis size-[18px] shrink-0 rounded-full`}
+              aria-hidden="true"
             />
           )}
-          <span
-            style={{
-              fontWeight: 600,
-              fontSize: 14,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
+          <span className="truncate text-[14px] font-semibold text-[var(--np-text-primary)]">
             {server.name}
           </span>
         </span>
-        {/* 状态点与状态标签对齐 */}
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-          <StatusDot color={serverStatusColor(server.status)} pulse={server.status === 'DELETING'} />
-          <StatusTag status={server.status} />
-        </span>
-        {/* 次要信息：IP / 区域 / 节点数 */}
+        <StatusDotLabel tone={serverStatusTone(server.status)} label={server.status === 'ONLINE' ? '在线' : server.status === 'OFFLINE' ? '离线' : server.status === 'ERROR' ? '异常' : server.status === 'DELETING' ? '删除中' : '未知'} pulse={server.status === 'DELETING'} pill />
         {!isMobile && (
-          <Typography.Text type="secondary" style={{ fontSize: 12, flexShrink: 0 }}>
+          <span className="shrink-0 font-mono text-[12px] text-[var(--np-text-muted)] tabular-nums">
             {[server.ip, server.region, `${serverNodes.length} 个节点`].filter(Boolean).join(' · ')}
-          </Typography.Text>
+          </span>
         )}
         {!isMobile && (server.tags.length > 0 || (server.autoTags ?? []).length > 0) && (
-          <span onClick={(e) => e.stopPropagation()} style={{ flexShrink: 0 }}>
+          <span onClick={(e) => e.stopPropagation()} className="shrink-0">
             <ServerTagList tags={server.tags} autoTags={server.autoTags ?? []} readonly />
           </span>
         )}
-        <div style={{ marginLeft: 'auto', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+        <div className="ml-auto shrink-0" onClick={(e) => e.stopPropagation()}>
           <Button
             size="small"
-            icon={<PlusOutlined />}
+            icon={<Plus className="size-3.5" strokeWidth={1.75} />}
             onClick={() => openPresetForServer(server.id)}
           >
             {!isMobile && '新增节点'}
@@ -461,145 +489,94 @@ export default function NodesPage() {
         style={{ padding: '16px 0' }}
       />
     ) : isMobile ? (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {serverNodes.map((node) => {
-          const sessionResult = testResults[node.id];
-          const isTestingThis = testingId === node.id || (batchTesting && !sessionResult);
-          const connectivityEl = isTestingThis ? (
-            <Space size={6}>
-              <StatusDot color={statusColors.info} pulse />
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>测试中</Typography.Text>
-            </Space>
-          ) : sessionResult ? (
-            sessionResult.reachable
-              ? (
-                <Space size={6}>
-                  <StatusDot color={statusColors.success} />
-                  <Tag color="green" style={{ margin: 0 }}>{sessionResult.latency}ms</Tag>
-                </Space>
-              )
-              : (
-                <Space size={6}>
-                  <StatusDot color={statusColors.error} />
-                  <Tag color="red" style={{ margin: 0 }}>失败</Tag>
-                </Space>
-              )
-          ) : node.lastTestedAt ? (
-            node.lastReachable
-              ? (
-                <Space size={6}>
-                  <StatusDot color={statusColors.success} />
-                  <Tag color="green" style={{ margin: 0 }}>{node.lastLatency}ms</Tag>
-                </Space>
-              )
-              : (
-                <Space size={6}>
-                  <StatusDot color={statusColors.error} />
-                  <Tag color="red" style={{ margin: 0 }}>失败</Tag>
-                </Space>
-              )
-          ) : (
-            <Tag style={{ margin: 0 }}>未测试</Tag>
-          );
+      <div className="flex flex-col gap-2">
+        {serverNodes.map((node) => (
+          <article
+            key={node.id}
+            className="rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] p-3"
+          >
+            <div className="mb-1.5 flex items-start justify-between gap-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                <span className="truncate text-[13.5px] font-semibold text-[var(--np-text-primary)]">
+                  {node.name}
+                </span>
+                <ChainPill node={node} />
+              </div>
+              <StatusTag status={node.status} enabled={node.enabled} />
+            </div>
 
-          const moreItems = [
-            ...(node.protocol === 'VLESS' && node.transport === 'XHTTP' && node.tls === 'TLS' ? [{
-              key: 'xhttp-profile', icon: <EditOutlined />, label: 'XHTTP 传输设置', onClick: () => openXhttpProfile(node),
-            }] : []),
-            { key: 'deploy', icon: <CloudUploadOutlined />, label: '部署', onClick: () => openDeploy(node) },
-            { key: 'log', icon: <FileTextOutlined />, label: '日志', onClick: () => setLogNode(node) },
-            { key: 'rename', icon: <EditOutlined />, label: '重命名', onClick: () => openRename(node) },
-            { type: 'divider' as const },
-            {
-              key: 'delete',
-              icon: <DeleteOutlined />,
-              label: '删除',
-              danger: true,
-              onClick: () => modal.confirm({
-                title: '确认删除该节点？',
-                content: '将同步停止并移除代理服务器上的对应服务',
-                okText: '删除',
-                okType: 'danger',
-                cancelText: '取消',
-                onOk: () => openDelete(node),
-              }),
-            },
-          ];
+            <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="rounded-[4px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--np-text-primary)]">
+                {node.protocol}
+              </span>
+              {node.transport && (
+                <span className="rounded-[4px] border border-[var(--np-border-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--np-text-secondary)]">
+                  {node.transport}
+                </span>
+              )}
+              {node.tls !== 'NONE' && (
+                <span className="rounded-[4px] border border-[var(--np-border-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--np-status-online)]">
+                  {node.tls}
+                </span>
+              )}
+              <NodePort node={node} />
+            </div>
 
-          return (
-            <AppCard key={node.id} size="small" hoverable style={{ borderRadius: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6, overflow: 'hidden' }}>
-                <Space size={4} style={{ minWidth: 0, flex: 1, marginRight: 8 }}>
-                  <Typography.Text strong style={{ fontSize: 14 }} ellipsis>{node.name}</Typography.Text>
-                  {node.exitServer && <Tag color="purple" style={{ margin: 0, fontSize: 11 }}>链式</Tag>}
-                  {node.exitType === 'SOCKS5' && <Tag color="cyan" style={{ margin: 0, fontSize: 11 }}>SOCKS5</Tag>}
-                </Space>
-                <StatusTag status={node.status} enabled={node.enabled} />
+            <div className="flex items-center justify-between gap-2 border-t border-[var(--np-border-subtle)] pt-2">
+              <div className="flex items-center gap-2">
+                <Switch
+                  size="small"
+                  checked={node.enabled}
+                  loading={togglingId === node.id}
+                  onChange={() => toggleNode(node.id)}
+                />
+                {renderConnectivity(node)}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', marginBottom: 8 }}>
-                <Tag color="blue" style={{ margin: 0 }}>{node.protocol}</Tag>
-                {node.transport && <Tag style={{ margin: 0 }}>{node.transport}</Tag>}
-                {node.tls !== 'NONE' && <Tag color="green" style={{ margin: 0 }}>{node.tls}</Tag>}
-                <NodePort node={node} />
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Space size={8}>
-                  <Switch
-                    size="small"
-                    checked={node.enabled}
-                    loading={togglingId === node.id}
-                    onChange={() => toggleMutation.mutate(node.id)}
-                  />
-                  {connectivityEl}
-                </Space>
-                <Space size={4}>
-                  <Button size="small" icon={<ShareAltOutlined />} onClick={() => setShareNode(node)} />
-                  <Button
-                    size="small"
-                    icon={<ApiOutlined />}
-                    loading={testingId === node.id}
-                    onClick={() => testMutation.mutate(node.id)}
-                  />
-                  <Dropdown menu={{ items: moreItems }} trigger={['click']}>
-                    <Button size="small" icon={<EllipsisOutlined />} />
-                  </Dropdown>
-                </Space>
-              </div>
-            </AppCard>
-          );
-        })}
+              <Space size={4}>
+                <Button size="small" aria-label="分享节点" icon={<Share2 className="size-3.5" strokeWidth={1.75} />} onClick={() => openShare(node)} />
+                <Button
+                  size="small"
+                  aria-label="测试节点"
+                  icon={<Activity className="size-3.5" strokeWidth={1.75} />}
+                  loading={testingId === node.id}
+                  onClick={() => testNode(node.id)}
+                />
+                <Dropdown menu={{ items: buildMoreItems(node) }} trigger={['click']}>
+                  <Button size="small" aria-label="更多操作" icon={<EllipsisOutlined />} />
+                </Dropdown>
+              </Space>
+            </div>
+          </article>
+        ))}
       </div>
     ) : (
-      <Table
-        rowKey="id"
-        size="middle"
-        dataSource={serverNodes}
-        columns={visibleColumns}
-        scroll={isTablet ? undefined : { x: 'max-content' }}
-        pagination={serverNodes.length > 10 ? { showTotal: (total) => `共 ${total} 条` } : false}
+      <DataTable
+        data={serverNodes}
+        columns={columns}
+        getRowId={(r) => r.id}
+        pageSize={serverNodes.length > 10 ? 10 : 0}
+        ariaLabel={`${server.name} 节点列表`}
       />
     ),
   }));
 
-  // 分组面板容器：token 化描边/背景/阴影 + hover 过渡（值随主题切换重渲染）
   const collapseCss = `
 .np-nodes-collapse .ant-collapse-item {
-  border: 1px solid ${token.colorBorderSecondary};
-  border-radius: 10px !important;
+  border: 1px solid var(--np-border-default);
+  border-radius: 8px !important;
   margin-bottom: 12px;
   overflow: hidden;
-  background: ${token.colorBgContainer};
-  box-shadow: ${tokens.cardShadow};
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  background: var(--np-bg-surface-1);
+  box-shadow: var(--np-shadow-card);
 }
 .np-nodes-collapse .ant-collapse-item:last-child {
   margin-bottom: 0;
 }
 .np-nodes-collapse .ant-collapse-header {
-  transition: background-color 0.2s ease;
+  padding: 12px 14px !important;
 }
-.np-nodes-collapse .ant-collapse-item:not(.ant-collapse-item-active) .ant-collapse-header:hover {
-  background-color: ${token.colorFillTertiary};
+.np-nodes-collapse .ant-collapse-content-box {
+  padding: 0 12px 12px !important;
 }
 `;
 
@@ -607,7 +584,7 @@ export default function NodesPage() {
 
   return (
     <>
-      <style>{STATUS_DOT_CSS + collapseCss}</style>
+      <style>{collapseCss}</style>
       <PageHeader
         title="节点管理"
         addLabel="新增节点"
@@ -615,12 +592,67 @@ export default function NodesPage() {
           setPresetServerId(undefined);
           setPresetModalOpen(true);
         }}
-        extra={batchTestButton}
+        extra={batchButtons}
       />
-      <AppCard>
-        {firstLoading ? (
-          <TableSkeleton rows={8} />
-        ) : nodes.length === 0 ? (
+
+      {/* Compact status distribution strip */}
+      {!firstLoading && nodes.length > 0 && (
+        <div
+          className="mb-4 rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] px-4 py-3"
+          style={{ boxShadow: 'var(--np-shadow-card)' }}
+        >
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <div className="flex flex-wrap items-center gap-4 text-[var(--np-text-secondary)]">
+              <span className="font-medium text-[var(--np-text-primary)] tabular-nums">
+                共 {nodes.length} 个节点 · {groups.length} 台服务器
+              </span>
+              {summary.chainCount > 0 && (
+                <Tag style={{ margin: 0, fontSize: 11.5 }}>链式 {summary.chainCount}</Tag>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-3 tabular-nums text-[var(--np-text-muted)]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-1.5 rounded-full bg-[var(--np-status-online)]" aria-hidden="true" />
+                运行中 <strong className="font-medium text-[var(--np-text-primary)]">{summary.running}</strong>
+              </span>
+              {summary.stopped > 0 && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-1.5 rounded-full bg-[var(--np-status-idle)]" aria-hidden="true" />
+                  已停止 <strong className="font-medium text-[var(--np-text-primary)]">{summary.stopped}</strong>
+                </span>
+              )}
+              {summary.error > 0 && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-1.5 rounded-full bg-[var(--np-status-error)]" aria-hidden="true" />
+                  异常 <strong className="font-medium text-[var(--np-text-primary)]">{summary.error}</strong>
+                </span>
+              )}
+              {summary.pending > 0 && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-1.5 rounded-full bg-[var(--np-status-info)]" aria-hidden="true" />
+                  待处理 <strong className="font-medium text-[var(--np-text-primary)]">{summary.pending}</strong>
+                </span>
+              )}
+            </div>
+          </div>
+          <SplitBar
+            height={5}
+            total={nodes.length}
+            ariaLabel="节点运行状态分布"
+            segments={[
+              { key: 'running', value: summary.running, color: 'var(--np-status-online)', label: '运行中' },
+              { key: 'stopped', value: summary.stopped, color: 'var(--np-status-idle)', label: '已停止' },
+              { key: 'error', value: summary.error, color: 'var(--np-status-error)', label: '异常' },
+              { key: 'pending', value: summary.pending, color: 'var(--np-status-info)', label: '待处理' },
+            ]}
+          />
+        </div>
+      )}
+
+      {firstLoading ? (
+        <TableSkeleton rows={8} />
+      ) : nodes.length === 0 ? (
+        <div className="rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)]">
           <EmptyState
             title="暂无节点"
             description="创建你的第一个代理节点，或在对应服务器分组中批量添加"
@@ -630,19 +662,19 @@ export default function NodesPage() {
               setPresetModalOpen(true);
             }}
           />
-        ) : (
-          <Collapse
-            className="np-nodes-collapse"
-            activeKey={activeKeys}
-            onChange={(keys) => {
-              const activeSet = new Set(Array.isArray(keys) ? keys : [keys]);
-              setCollapsedIds(groups.map((g) => g.server.id).filter((id) => !activeSet.has(id)));
-            }}
-            items={collapseItems}
-            style={{ background: 'transparent', border: 'none' }}
-          />
-        )}
-      </AppCard>
+        </div>
+      ) : (
+        <Collapse
+          className="np-nodes-collapse"
+          activeKey={activeKeys}
+          onChange={(keys) => {
+            const activeSet = new Set(Array.isArray(keys) ? keys : [keys]);
+            setCollapsedIds(groups.map((g) => g.server.id).filter((id) => !activeSet.has(id)));
+          }}
+          items={collapseItems}
+          style={{ background: 'transparent', border: 'none' }}
+        />
+      )}
 
       <NodePresetModal
         open={presetModalOpen}

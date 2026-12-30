@@ -1,82 +1,268 @@
 'use client';
 
 import { useMemo, useRef, useState, useEffect } from 'react';
-import dayjs from '@/lib/dayjs';
+import dynamic from 'next/dynamic';
+import { App, Button, Dropdown, Input, Popover, Select, Tooltip, Alert } from 'antd';
+import type { ColumnDef } from '@tanstack/react-table';
 import {
-  App,
-  Button,
-  Table,
-  Tag,
-  Space,
-  Tooltip,
-  Popover,
-  Dropdown,
-  Input,
-  Select,
-  Segmented,
-  Typography,
-  Row,
-  Col,
-  Alert,
-  theme,
-} from 'antd';
-import {
-  AppstoreOutlined,
-  BarsOutlined,
-  CheckCircleOutlined,
-  CloudDownloadOutlined,
-  DeleteOutlined,
-  EditOutlined,
-  FileTextOutlined,
-  InfoCircleOutlined,
-  MoreOutlined,
-  SyncOutlined,
-  UpCircleOutlined,
-} from '@ant-design/icons';
+  ArrowDown,
+  ArrowUp,
+  ArrowUpCircle,
+  CheckCircle2,
+  CloudDownload,
+  FileText,
+  Globe,
+  Info,
+  LayoutGrid,
+  List,
+  MoreHorizontal,
+  Pencil,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldQuestion,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { serversApi, agentApi } from '@/lib/api';
+import { serversApi, agentApi, nodesApi } from '@/lib/api';
 import ServerFormModal from '@/components/servers/ServerFormModal';
 import AgentInstallDrawer from '@/components/servers/AgentInstallDrawer';
 import AutoSetupDrawer from '@/components/servers/AutoSetupDrawer';
 import ServerCard from '@/components/servers/ServerCard';
-import ServerTagList from '@/components/servers/ServerTagList';
 import ResourceLifecyclePanel from '@/components/servers/ResourceLifecyclePanel';
 import PageHeader from '@/components/common/PageHeader';
 import StatusTag from '@/components/common/StatusTag';
-import AppCard from '@/components/common/AppCard';
 import EmptyState from '@/components/common/EmptyState';
 import { TableSkeleton, CardGridSkeleton } from '@/components/common/skeletons';
-import { statusColors, usageColor, pingColor, heartbeatColor } from '@/theme/semantic';
+import { DataTable, type DataTableColumnMeta } from '@/components/ui/data-table';
+import { KpiNumber, LatencyBar, SplitBar } from '@/components/ui/atoms';
+import { formatRate, formatTimeAgo } from '@/lib/format';
+import { statusColors, usageColor, heartbeatColor } from '@/theme/semantic';
 import { useIsMobile } from '@/hooks/useIsMobile';
-import type { Server } from '@/types/api';
-import type { ColumnType } from 'antd/es/table';
+import { cn } from '@/lib/utils';
+import type { Node, Server } from '@/types/api';
 
-const { Text } = Typography;
+const ServerGeoMap = dynamic(() => import('@/components/servers/ServerGeoMap'), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-[380px] items-center justify-center rounded-lg border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] text-[13px] text-[var(--np-text-muted)]">
+      加载全球分布视图…
+    </div>
+  ),
+});
 
-function formatRate(bytes: number | null | undefined): string {
-  if (bytes == null) return '—';
-  const n = Number(bytes);
-  if (n < 1024) return `${n} B/s`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB/s`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB/s`;
+type ViewMode = 'table' | 'card' | 'map';
+
+function GfwShield({ gfwBlocked }: { gfwBlocked: boolean | null }) {
+  if (gfwBlocked === false) {
+    return (
+      <Tooltip title="未被封锁">
+        <ShieldCheck
+          size={13}
+          style={{ color: statusColors.success }}
+          className="shrink-0"
+          aria-label="未被封锁"
+        />
+      </Tooltip>
+    );
+  }
+  if (gfwBlocked === true) {
+    return (
+      <Tooltip title="已被封锁">
+        <ShieldAlert
+          size={13}
+          style={{ color: statusColors.error }}
+          className="shrink-0"
+          aria-label="已被封锁"
+        />
+      </Tooltip>
+    );
+  }
+  return (
+    <Tooltip title="GFW 未检测">
+      <ShieldQuestion
+        size={13}
+        className="shrink-0 text-[var(--np-text-muted)]"
+        aria-label="GFW 未检测"
+      />
+    </Tooltip>
+  );
 }
 
-function GfwDot({ gfwBlocked }: { gfwBlocked: boolean | null }) {
-  const { token } = theme.useToken();
-  const color =
-    gfwBlocked === false ? statusColors.success : gfwBlocked === true ? statusColors.error : token.colorBorder;
-  const label = gfwBlocked === false ? '未被封锁' : gfwBlocked === true ? '已被封锁' : 'GFW 未检测';
+/** 单枚手动标签药丸：点击弹出重命名/删除 Popover（中性发丝边框，零彩虹噪音） */
+function ManualTagPill({
+  name,
+  onRename,
+  onDelete,
+}: {
+  name: string;
+  onRename: (oldName: string, newName: string) => void;
+  onDelete: (name: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [editValue, setEditValue] = useState(name);
+
+  const handleRename = () => {
+    const trimmed = editValue.trim();
+    if (trimmed && trimmed !== name) {
+      onRename(name, trimmed);
+    }
+    setOpen(false);
+  };
+
   return (
-    <Tooltip title={label}>
-      <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: color, flexShrink: 0 }} />
-    </Tooltip>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setEditValue(name);
+        setOpen(next);
+      }}
+      title="编辑标签"
+      trigger="click"
+      placement="bottom"
+      content={
+        <div className="flex w-[184px] flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+          <Input
+            size="small"
+            aria-label={`重命名标签 ${name}`}
+            value={editValue}
+            onChange={(e) => setEditValue(e.target.value)}
+            onPressEnter={handleRename}
+            autoFocus
+          />
+          <div className="flex items-center gap-1.5">
+            <Button size="small" type="primary" icon={<Pencil size={12} />} onClick={handleRename}>
+              改名
+            </Button>
+            <Button
+              size="small"
+              danger
+              icon={<Trash2 size={12} />}
+              onClick={() => {
+                onDelete(name);
+                setOpen(false);
+              }}
+            >
+              删除
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <button
+        type="button"
+        aria-label={`编辑标签 ${name}`}
+        onClick={(e) => e.stopPropagation()}
+        className="max-w-[76px] cursor-pointer truncate rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11.5px] leading-tight text-[var(--np-text-secondary)] transition-colors hover:border-[var(--np-border-strong)] hover:text-[var(--np-text-primary)]"
+      >
+        {name}
+      </button>
+    </Popover>
+  );
+}
+
+/** 紧凑服务器标签列（2 + '+N'）：保留内联改名/删除手动标签，自动标签只读 */
+function CompactServerTags({
+  tags,
+  autoTags,
+  onRename,
+  onDelete,
+}: {
+  tags: string[];
+  autoTags: string[];
+  onRename: (oldName: string, newName: string) => void;
+  onDelete: (name: string) => void;
+}) {
+  const entries = [
+    ...tags.map((name) => ({ key: `m:${name}`, name, isAuto: false })),
+    ...autoTags.map((name) => ({ key: `a:${name}`, name, isAuto: true })),
+  ];
+  if (entries.length === 0) return <span className="text-[var(--np-text-muted)]">—</span>;
+
+  const renderEntry = (entry: { key: string; name: string; isAuto: boolean }) =>
+    entry.isAuto ? (
+      <Tooltip key={entry.key} title="自动标签，由 IP 检测结果生成">
+        <span className="inline-flex max-w-[76px] items-center gap-0.5 truncate rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11.5px] italic leading-tight text-[var(--np-text-muted)]">
+          <Unlock size={10} className="shrink-0" aria-hidden="true" />
+          <span className="truncate">{entry.name}</span>
+        </span>
+      </Tooltip>
+    ) : (
+      <ManualTagPill
+        key={entry.key}
+        name={entry.name}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    );
+
+  const visible = entries.slice(0, 2);
+  const overflow = entries.slice(2);
+
+  return (
+    <div className="flex max-w-[118px] flex-wrap items-center gap-1">
+      {visible.map(renderEntry)}
+      {overflow.length > 0 && (
+        <Popover
+          title={`其余标签（${overflow.length}）`}
+          trigger="click"
+          placement="bottom"
+          content={
+            <div className="flex max-w-[240px] flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
+              {overflow.map(renderEntry)}
+            </div>
+          }
+        >
+          <button
+            type="button"
+            aria-label={`查看其余 ${overflow.length} 个标签`}
+            onClick={(e) => e.stopPropagation()}
+            className="cursor-pointer rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1 py-0.5 font-mono text-[11.5px] leading-tight text-[var(--np-text-muted)] transition-colors hover:border-[var(--np-border-strong)] hover:text-[var(--np-text-primary)]"
+          >
+            +{overflow.length}
+          </button>
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+/** 紧凑 3 轨资源微条（CPU / 内存 / 磁盘） */
+function ResourceMiniBars({ server }: { server: Server }) {
+  if (server.cpuUsage == null && server.memUsage == null && server.diskUsage == null) {
+    return <span className="text-[var(--np-text-muted)]">—</span>;
+  }
+  const rows = [
+    { key: 'C', val: server.cpuUsage },
+    { key: 'M', val: server.memUsage },
+    { key: 'D', val: server.diskUsage },
+  ];
+  return (
+    <div className="flex w-[104px] flex-col gap-1">
+      {rows.map(({ key, val }) => (
+        <div key={key} className="flex items-center gap-1.5 text-[11.5px] leading-none">
+          <span className="w-3 shrink-0 font-mono text-[var(--np-text-muted)]">{key}</span>
+          <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--np-bg-surface-2)]">
+            {val != null && (
+              <div
+                className="h-full rounded-full"
+                style={{ width: `${Math.max(4, Math.min(100, val))}%`, background: usageColor(val) }}
+              />
+            )}
+          </div>
+          <span className="w-7 shrink-0 text-right font-mono tabular-nums text-[var(--np-text-secondary)]">
+            {val != null ? `${Math.round(val)}%` : '—'}
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }
 
 export default function ServersPage() {
   const { message, modal } = App.useApp();
-  const { token } = theme.useToken();
   const qc = useQueryClient();
   const router = useRouter();
   const { isMobile } = useIsMobile();
@@ -85,18 +271,17 @@ export default function ServersPage() {
   const [installTarget, setInstallTarget] = useState<Server | null>(null);
   const [autoSetupTarget, setAutoSetupTarget] = useState<{ server: Server; templateIds: string[] } | null>(null);
 
-  // 视图模式
-  const [viewMode, setViewMode] = useState<'table' | 'card'>(() => {
+  // 视图模式（表格 / 卡片 / 地图）
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('servers_view_mode') as 'table' | 'card' | null;
-      if (saved) return saved;
-      // Default to card view on mobile
+      const saved = localStorage.getItem('servers_view_mode') as ViewMode | null;
+      if (saved === 'table' || saved === 'card' || saved === 'map') return saved;
       return window.innerWidth < 768 ? 'card' : 'table';
     }
     return 'table';
   });
 
-  const switchView = (mode: 'table' | 'card') => {
+  const switchView = (mode: ViewMode) => {
     setViewMode(mode);
     localStorage.setItem('servers_view_mode', mode);
   };
@@ -125,6 +310,14 @@ export default function ServersPage() {
     staleTime: 60 * 60 * 1000,
   });
 
+  // 仅在地图视图按需加载节点以绘制链式弧线
+  const { data: mapNodes = [] } = useQuery({
+    queryKey: ['nodes'],
+    queryFn: () => nodesApi.list().then((r) => r.data as Node[]),
+    enabled: viewMode === 'map',
+    staleTime: 30_000,
+  });
+
   const updateTagsMutation = useMutation({
     mutationFn: ({ id, tags }: { id: string; tags: string[] }) => serversApi.update(id, { tags }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['servers'] }),
@@ -139,7 +332,11 @@ export default function ServersPage() {
     },
     onError: () => message.error('下发更新指令失败'),
     onSettled: (_data, _err, id) => {
-      setUpgradingIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
+      setUpgradingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     },
   });
 
@@ -216,11 +413,14 @@ export default function ServersPage() {
 
   const handleForceDelete = (record: Server) => {
     let failures: { nodeName: string; error: string }[] = record.deleteError
-      ? [{ nodeName: '资源核对', error: record.deleteError }] : [];
+      ? [{ nodeName: '资源核对', error: record.deleteError }]
+      : [];
     if (record.deleteError) {
       try {
         const parsed: unknown = JSON.parse(record.deleteError);
-        if (Array.isArray(parsed) && parsed.every(f => f && typeof f.nodeName === 'string' && typeof f.error === 'string')) failures = parsed;
+        if (Array.isArray(parsed) && parsed.every((f) => f && typeof f.nodeName === 'string' && typeof f.error === 'string')) {
+          failures = parsed;
+        }
       } catch { /* New cleanup errors are plain text; older versions stored arrays. */ }
     }
     modal.confirm({
@@ -250,7 +450,6 @@ export default function ServersPage() {
     setModalOpen(true);
   };
 
-  // 批量删除
   const handleBulkDelete = () => {
     modal.confirm({
       title: `确认删除 ${selectedRowKeys.length} 台服务器？`,
@@ -266,7 +465,6 @@ export default function ServersPage() {
     });
   };
 
-  // 批量测试 SSH
   const handleBulkTestSsh = async () => {
     const ids = [...selectedRowKeys];
     setBulkTestingIds(new Set(ids));
@@ -278,7 +476,6 @@ export default function ServersPage() {
     message.info(`SSH 测试完成：${succeeded} 台成功，${ids.length - succeeded} 台失败`);
   };
 
-  // 动态聚合可选标签和区域
   const allTags = useMemo(() => {
     const set = new Set<string>();
     data?.forEach((s) => {
@@ -290,11 +487,12 @@ export default function ServersPage() {
 
   const allRegions = useMemo(() => {
     const set = new Set<string>();
-    data?.forEach((s) => { if (s.region) set.add(s.region); });
+    data?.forEach((s) => {
+      if (s.region) set.add(s.region);
+    });
     return [...set].sort();
   }, [data]);
 
-  // 前端过滤
   const filteredData = useMemo(() => {
     if (!data) return [];
     return data.filter((s) => {
@@ -317,6 +515,34 @@ export default function ServersPage() {
       .map((s) => s.id);
   }, [data, latestAgent]);
 
+  const kpi = useMemo(() => {
+    const list = data ?? [];
+    const total = list.length;
+    const online = list.filter((s) => s.status === 'ONLINE').length;
+    const offline = list.filter((s) => s.status === 'OFFLINE' || s.status === 'ERROR').length;
+    const other = Math.max(0, total - online - offline);
+    const gfwClear = list.filter((s) => s.ipCheck?.gfwBlocked === false).length;
+    const gfwBlocked = list.filter((s) => s.ipCheck?.gfwBlocked === true).length;
+    const gfwUntested = Math.max(0, total - gfwClear - gfwBlocked);
+    const agentInstalled = list.filter((s) => !!s.agentVersion).length;
+    const totalOut = list.reduce((sum, s) => sum + (s.networkOut ?? 0), 0);
+    const totalIn = list.reduce((sum, s) => sum + (s.networkIn ?? 0), 0);
+    return { total, online, offline, other, gfwClear, gfwBlocked, gfwUntested, agentInstalled, totalOut, totalIn };
+  }, [data]);
+
+  const mapArcs = useMemo(
+    () =>
+      mapNodes
+        .filter((n) => !!n.exitServerId)
+        .map((n) => ({
+          fromServerId: n.serverId,
+          toServerId: n.exitServerId!,
+          label: n.name,
+          healthy: n.status === 'RUNNING' || n.status === 'ONLINE',
+        })),
+    [mapNodes],
+  );
+
   const handleBulkAgentUpdate = () => {
     modal.confirm({
       title: `确认升级 ${upgradableIds.length} 台服务器的 Agent？`,
@@ -326,132 +552,158 @@ export default function ServersPage() {
     });
   };
 
-  const columns: ColumnType<Server>[] = [
+  // 总列宽控制在 ~970px，1440×900 展开侧栏（1122px 内容区）下操作列 100% 可见、0 溢出
+  const columns: ColumnDef<Server, unknown>[] = [
     {
-      title: '名称',
-      dataIndex: 'name',
-      width: 180,
-      render: (name, record) => (
-        <Space direction="vertical" size={0} style={{ maxWidth: '100%' }}>
-          <Space size={6} style={{ flexWrap: 'nowrap', overflow: 'hidden' }}>
-            {record.countryCode && (
-              <span
-                className={`fi fi-${record.countryCode.toLowerCase()} fis`}
-                style={{ width: 18, height: 18, borderRadius: '50%', flexShrink: 0 }}
-              />
-            )}
-            <Tooltip title={name}>
-              <a onClick={() => router.push(`/servers/${record.id}`)} style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
-                {name}
-              </a>
-            </Tooltip>
-            {record.notes && (
-              <Tooltip title={record.notes}>
-                <FileTextOutlined style={{ color: token.colorTextTertiary, fontSize: 12, flexShrink: 0 }} />
+      id: 'name',
+      accessorKey: 'name',
+      header: '名称',
+      meta: { width: 190, minWidth: 168 } satisfies DataTableColumnMeta,
+      cell: ({ row }) => {
+        const record = row.original;
+        return (
+          <div className="flex max-w-[184px] flex-col gap-0.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              {record.countryCode && (
+                <span
+                  className={`fi fi-${record.countryCode.toLowerCase()} fis h-4 w-4 shrink-0 rounded-full`}
+                  aria-hidden="true"
+                />
+              )}
+              <Tooltip title={record.region ? `${record.name} · ${record.region}` : record.name}>
+                <button
+                  type="button"
+                  onClick={() => router.push(`/servers/${record.id}`)}
+                  className="min-w-0 cursor-pointer truncate text-left font-medium text-[var(--np-accent)] hover:underline"
+                >
+                  {record.name}
+                </button>
               </Tooltip>
-            )}
-          </Space>
-          <Space size={4}>
-            <small style={{ color: token.colorTextTertiary }}>{record.ip}</small>
-            <GfwDot gfwBlocked={record.ipCheck?.gfwBlocked ?? null} />
-          </Space>
-        </Space>
-      ),
-    },
-    { title: '区域', dataIndex: 'region', width: 100, ellipsis: true },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      render: (status: string, record) => (
-        <Space direction="vertical" size={2}>
-          <Space size={4}>
-            <StatusTag status={status} />
-            {record.credentialsDestroyed && <Tag color="red">凭证已销毁</Tag>}
-          </Space>
-          <Text style={{ fontSize: 11, color: heartbeatColor(record.lastSeenAt) }}>
-            {record.lastSeenAt ? dayjs(record.lastSeenAt).fromNow() : '从未连接'}
-          </Text>
-        </Space>
-      ),
-    },
-    {
-      title: '资源',
-      width: 120,
-      render: (_: unknown, record) =>
-        record.cpuUsage != null ? (
-          <Space direction="vertical" size={2}>
-            {(['cpuUsage', 'memUsage', 'diskUsage'] as const).map((key) => {
-              const labels: Record<string, string> = { cpuUsage: 'CPU', memUsage: '内存', diskUsage: '磁盘' };
-              const val = record[key];
-              return (
-                <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Text style={{ fontSize: 11, color: token.colorTextTertiary, width: 24, flexShrink: 0 }}>{labels[key]}</Text>
-                  <Text style={{ fontSize: 12, fontWeight: 500, color: usageColor(val) }}>
-                    {val != null ? `${Math.round(val)}%` : '—'}
-                  </Text>
-                </div>
-              );
-            })}
-          </Space>
-        ) : (
-          <span style={{ color: token.colorTextQuaternary }}>—</span>
-        ),
-    },
-    {
-      title: '网络',
-      render: (_: unknown, record) => (
-        <Space direction="vertical" size={0} style={{ fontSize: 12 }}>
-          <span style={{ color: statusColors.success }}>↑ {formatRate(record.networkOut)}</span>
-          <span style={{ color: token.colorPrimary }}>↓ {formatRate(record.networkIn)}</span>
-        </Space>
-      ),
-    },
-    {
-      title: '延迟',
-      render: (_: unknown, record) => {
-        const ms = record.pingMs;
-        if (ms == null) return <span style={{ color: token.colorTextQuaternary }}>—</span>;
-        return <span style={{ color: pingColor(ms), fontWeight: 500 }}>{ms} ms</span>;
+              {record.notes && (
+                <Tooltip title={record.notes}>
+                  <FileText size={12} className="shrink-0 text-[var(--np-text-muted)]" />
+                </Tooltip>
+              )}
+            </div>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-mono text-[11.5px] tabular-nums text-[var(--np-text-muted)]">
+                {record.ip}
+              </span>
+              <GfwShield gfwBlocked={record.ipCheck?.gfwBlocked ?? null} />
+            </div>
+          </div>
+        );
       },
     },
     {
-      title: '标签',
-      render: (_: unknown, record: Server) => (
-        <ServerTagList
-          tags={record.tags}
-          autoTags={record.autoTags ?? []}
-          onRename={(oldName, newName) => {
-            const newTags = record.tags.map((t) => (t === oldName ? newName : t));
-            updateTagsMutation.mutate({ id: record.id, tags: newTags });
-          }}
-          onDelete={(name) => {
-            const newTags = record.tags.filter((t) => t !== name);
-            updateTagsMutation.mutate({ id: record.id, tags: newTags });
-          }}
-        />
-      ),
+      id: 'status',
+      accessorKey: 'status',
+      header: '状态',
+      meta: { width: 132 } satisfies DataTableColumnMeta,
+      cell: ({ row }) => {
+        const record = row.original;
+        return (
+          <div className="flex flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-1">
+              <StatusTag status={record.status} />
+              {record.credentialsDestroyed && (
+                <span className="rounded-full border border-[var(--np-border-subtle)] bg-[var(--np-heat-timeout)] px-1.5 py-0 text-[11.5px] text-[var(--np-text-primary)]">
+                  凭证已销毁
+                </span>
+              )}
+            </div>
+            <span
+              className="text-[11.5px] tabular-nums"
+              style={{ color: heartbeatColor(record.lastSeenAt) }}
+            >
+              {formatTimeAgo(record.lastSeenAt, '从未连接')}
+            </span>
+          </div>
+        );
+      },
     },
     {
-      title: 'Agent',
-      width: 120,
-      render: (_: unknown, record) => {
-        if (!record.agentVersion) return <span style={{ color: token.colorTextQuaternary }}>—</span>;
-
+      id: 'resources',
+      header: '资源',
+      enableSorting: false,
+      meta: { width: 118 } satisfies DataTableColumnMeta,
+      cell: ({ row }) => <ResourceMiniBars server={row.original} />,
+    },
+    {
+      id: 'network',
+      header: '网络',
+      enableSorting: false,
+      meta: { width: 108, align: 'right' } satisfies DataTableColumnMeta,
+      cell: ({ row }) => {
+        const record = row.original;
+        return (
+          <div className="flex flex-col items-end gap-0.5 whitespace-nowrap font-mono text-[11.5px] leading-tight tabular-nums">
+            <span className="inline-flex items-center gap-0.5 whitespace-nowrap text-[var(--np-text-primary)]">
+              <ArrowUp size={11} className="shrink-0" style={{ color: 'var(--chart-2)' }} aria-label="上传" />
+              {formatRate(record.networkOut)}
+            </span>
+            <span className="inline-flex items-center gap-0.5 whitespace-nowrap text-[var(--np-text-secondary)]">
+              <ArrowDown size={11} className="shrink-0" style={{ color: 'var(--chart-1)' }} aria-label="下载" />
+              {formatRate(record.networkIn)}
+            </span>
+          </div>
+        );
+      },
+    },
+    {
+      id: 'pingMs',
+      accessorKey: 'pingMs',
+      header: '延迟',
+      meta: { width: 122, align: 'right' } satisfies DataTableColumnMeta,
+      cell: ({ row }) => <LatencyBar ms={row.original.pingMs} maxMs={250} className="whitespace-nowrap" />,
+    },
+    {
+      id: 'tags',
+      header: '标签',
+      enableSorting: false,
+      meta: { width: 124 } satisfies DataTableColumnMeta,
+      cell: ({ row }) => {
+        const record = row.original;
+        return (
+          <CompactServerTags
+            tags={record.tags}
+            autoTags={record.autoTags ?? []}
+            onRename={(oldName, newName) => {
+              const newTags = record.tags.map((t) => (t === oldName ? newName : t));
+              updateTagsMutation.mutate({ id: record.id, tags: newTags });
+            }}
+            onDelete={(name) => {
+              const newTags = record.tags.filter((t) => t !== name);
+              updateTagsMutation.mutate({ id: record.id, tags: newTags });
+            }}
+          />
+        );
+      },
+    },
+    {
+      id: 'agent',
+      accessorKey: 'agentVersion',
+      header: 'Agent',
+      meta: { width: 88 } satisfies DataTableColumnMeta,
+      cell: ({ row }) => {
+        const record = row.original;
+        if (!record.agentVersion) return <span className="text-[var(--np-text-muted)]">—</span>;
         const isOutdated = latestAgent?.version && record.agentVersion !== latestAgent.version;
-        const isPending = record.pendingAgentUpdate;
-
-        if (isPending) {
+        if (record.pendingAgentUpdate) {
           return (
-            <Space size={4}>
-              <SyncOutlined spin style={{ color: token.colorPrimary, fontSize: 12 }} />
-              <span style={{ fontSize: 12, color: token.colorPrimary }}>更新中...</span>
-            </Space>
+            <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--np-accent)]">
+              <RefreshCw size={11} className="animate-spin" aria-hidden="true" />
+              更新中
+            </span>
           );
         }
-
         return (
-          <Space size={4}>
-            <span style={{ fontSize: 12, color: isOutdated ? statusColors.warning : token.colorTextTertiary }}>
+          <div className="flex items-center gap-1 font-mono text-[12px] tabular-nums">
+            <span
+              style={{
+                color: isOutdated ? 'var(--np-status-warn)' : 'var(--np-text-secondary)',
+              }}
+            >
               v{record.agentVersion}
             </span>
             {isOutdated && latestAgent && (
@@ -459,8 +711,9 @@ export default function ServersPage() {
                 <Button
                   type="link"
                   size="small"
-                  icon={<UpCircleOutlined />}
-                  style={{ padding: 0, height: 'auto', fontSize: 12 }}
+                  aria-label={`升级 ${record.name} 的 Agent`}
+                  icon={<ArrowUpCircle size={13} />}
+                  style={{ padding: 0, height: 'auto' }}
                   loading={upgradingIds.has(record.id)}
                   onClick={() => {
                     setUpgradingIds((prev) => new Set([...prev, record.id]));
@@ -469,27 +722,45 @@ export default function ServersPage() {
                 />
               </Tooltip>
             )}
-          </Space>
+          </div>
         );
       },
     },
     {
-      title: '操作',
-      render: (_: unknown, record) => {
+      id: 'actions',
+      header: '操作',
+      enableSorting: false,
+      meta: { width: 118, align: 'right', sticky: 'right' } satisfies DataTableColumnMeta,
+      cell: ({ row }) => {
+        const record = row.original;
         if (record.status === 'DELETING') {
-          return <Space><Text type="secondary" style={{ fontSize: 12 }}>清理任务处理中</Text><Button size="small" onClick={() => handleForceDelete(record)}>移出列表</Button></Space>;
+          return (
+            <div className="flex items-center justify-end gap-1.5">
+              <Button size="small" onClick={() => handleForceDelete(record)}>
+                移出列表
+              </Button>
+            </div>
+          );
         }
         if (record.status === 'ERROR' && record.deleteError) {
           return (
-            <Space>
-              <Button size="small" danger onClick={() => handleDelete(record)}>重试删除</Button>
-              <Button size="small" onClick={() => handleForceDelete(record)}>强制删除</Button>
-            </Space>
+            <div className="flex items-center justify-end gap-1.5">
+              <Button size="small" danger onClick={() => handleDelete(record)}>
+                重试删除
+              </Button>
+              <Button size="small" onClick={() => handleForceDelete(record)}>
+                强制删除
+              </Button>
+            </div>
           );
         }
         return (
-          <Space>
-            <Button size="small" icon={<EditOutlined />} onClick={() => handleEdit(record)}>
+          <div className="flex items-center justify-end gap-1">
+            <Button
+              size="small"
+              icon={<Pencil size={12} />}
+              onClick={() => handleEdit(record)}
+            >
               编辑
             </Button>
             <Dropdown
@@ -498,21 +769,21 @@ export default function ServersPage() {
                 items: [
                   {
                     key: 'ssh',
-                    icon: <CheckCircleOutlined />,
+                    icon: <CheckCircle2 size={13} />,
                     label: testingSshId === record.id ? '测试中...' : '测试 SSH',
                     disabled: testingSshId === record.id,
                     onClick: () => testSshMutation.mutate(record.id),
                   },
                   {
                     key: 'install',
-                    icon: <CloudDownloadOutlined />,
+                    icon: <CloudDownload size={13} />,
                     label: '安装 / 更新 Agent',
                     onClick: () => setInstallTarget(record),
                   },
                   { type: 'divider' },
                   {
                     key: 'delete',
-                    icon: <DeleteOutlined />,
+                    icon: <Trash2 size={13} />,
                     label: '删除',
                     danger: true,
                     onClick: () => handleDelete(record),
@@ -520,12 +791,22 @@ export default function ServersPage() {
                 ],
               }}
             >
-              <Button size="small" icon={<MoreOutlined />} />
+              <Button
+                size="small"
+                aria-label={`更多操作 ${record.name}`}
+                icon={<MoreHorizontal size={14} />}
+              />
             </Dropdown>
-          </Space>
+          </div>
         );
       },
     },
+  ];
+
+  const viewOptions: { value: ViewMode; label: string; icon: React.ReactNode }[] = [
+    { value: 'table', label: '表格视图', icon: <List size={14} aria-hidden="true" /> },
+    { value: 'card', label: '卡片视图', icon: <LayoutGrid size={14} aria-hidden="true" /> },
+    { value: 'map', label: '地图视图', icon: <Globe size={14} aria-hidden="true" /> },
   ];
 
   return (
@@ -535,189 +816,289 @@ export default function ServersPage() {
         addLabel="新增服务器"
         onAdd={handleAddServer}
       />
+
       <ResourceLifecyclePanel servers={data ?? []} />
 
-      {/* 首次加载骨架屏；30s 轮询为后台静默刷新，不再闪烁骨架 */}
-      {isLoading ? (
-        viewMode === 'card' ? <CardGridSkeleton /> : <TableSkeleton />
-      ) : (
-        <AppCard>
-          {/* 筛选工具条：搜索 + 筛选器一组，视图切换靠右；移动端自动换行 */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-            <Input.Search
-              placeholder="搜索名称或 IP"
-              allowClear
-              style={{ width: isMobile ? '100%' : 200 }}
-              onChange={(e) => {
-                const value = e.target.value;
-                if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-                searchTimerRef.current = setTimeout(() => setSearchText(value), 300);
-              }}
-            />
-            <Select
-              placeholder="状态"
-              allowClear
-              style={{ width: isMobile ? 'calc(50% - 4px)' : 120 }}
-              onChange={(v) => setStatusFilter(v)}
-              options={[
-                { value: 'ONLINE', label: '在线' },
-                { value: 'OFFLINE', label: '离线' },
-                { value: 'UNKNOWN', label: '未知' },
-                { value: 'ERROR', label: '异常' },
+      {/* 4 格对称 KPI Bento 汇总条 */}
+      {!isLoading && data && data.length > 0 && (
+        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div
+            className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] p-3.5"
+            style={{ boxShadow: 'var(--np-shadow-card)' }}
+          >
+            <span className="text-[12px] text-[var(--np-text-secondary)]">在线服务器</span>
+            <div className="flex items-baseline gap-1.5 font-mono text-[22px] font-semibold leading-none tabular-nums text-[var(--np-text-primary)]">
+              <KpiNumber value={kpi.online} />
+              <span className="text-[13px] font-normal text-[var(--np-text-muted)]">
+                / {kpi.total}
+              </span>
+            </div>
+            <SplitBar
+              height={4}
+              ariaLabel="服务器状态分布"
+              segments={[
+                { key: 'online', value: kpi.online, color: 'var(--np-status-online)', label: '在线' },
+                { key: 'offline', value: kpi.offline, color: 'var(--np-status-error)', label: '离线/异常' },
+                { key: 'other', value: kpi.other, color: 'var(--np-status-warn)', label: '其他' },
               ]}
-            />
-            <Select
-              mode="multiple"
-              placeholder="标签筛选"
-              allowClear
-              style={{ width: isMobile ? '100%' : 150, minWidth: isMobile ? undefined : 150 }}
-              onChange={(v) => setTagsFilter(v)}
-              options={allTags.map((t) => ({ value: t, label: t }))}
-            />
-            <Select
-              placeholder="区域"
-              allowClear
-              style={{ width: isMobile ? 'calc(50% - 4px)' : 120 }}
-              onChange={(v) => setRegionFilter(v)}
-              options={allRegions.map((r) => ({ value: r, label: r }))}
-            />
-            <Segmented
-              value={viewMode}
-              onChange={(v) => switchView(v as 'table' | 'card')}
-              style={{ marginLeft: isMobile ? 0 : 'auto' }}
-              options={[
-                {
-                  value: 'table',
-                  icon: (
-                    <Tooltip title="表格视图">
-                      <BarsOutlined />
-                    </Tooltip>
-                  ),
-                },
-                {
-                  value: 'card',
-                  icon: (
-                    <Tooltip title="卡片视图">
-                      <AppstoreOutlined />
-                    </Tooltip>
-                  ),
-                },
-              ]}
+              total={kpi.total}
             />
           </div>
 
-          {/* 批量操作栏 */}
-          {selectedRowKeys.length > 0 && (
-            <Alert
-              style={{ marginBottom: 16 }}
-              message={
-                <Space wrap size={[8, 8]}>
-                  <span>已选 {selectedRowKeys.length} 台服务器</span>
-                  <Button
-                    size="small"
-                    icon={<CheckCircleOutlined />}
-                    loading={bulkTestingIds.size > 0}
-                    onClick={handleBulkTestSsh}
-                  >
-                    批量测试 SSH
-                  </Button>
-                  <Button
-                    size="small"
-                    danger
-                    icon={<DeleteOutlined />}
-                    onClick={handleBulkDelete}
-                  >
-                    批量删除
-                  </Button>
-                  <Button size="small" onClick={() => setSelectedRowKeys([])}>取消选择</Button>
-                </Space>
-              }
-              type="info"
-              showIcon={false}
+          <div
+            className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] p-3.5"
+            style={{ boxShadow: 'var(--np-shadow-card)' }}
+          >
+            <span className="text-[12px] text-[var(--np-text-secondary)]">GFW 连通状态</span>
+            <div className="flex items-baseline gap-1.5 font-mono text-[22px] font-semibold leading-none tabular-nums text-[var(--np-text-primary)]">
+              <KpiNumber value={kpi.gfwClear} />
+              <span className="text-[13px] font-normal text-[var(--np-text-muted)]">
+                {kpi.gfwBlocked > 0 ? `正常 · ${kpi.gfwBlocked} 封锁` : '未封锁'}
+              </span>
+            </div>
+            <SplitBar
+              height={4}
+              ariaLabel="GFW 状态分布"
+              segments={[
+                { key: 'clear', value: kpi.gfwClear, color: 'var(--np-status-online)', label: '未封锁' },
+                { key: 'blocked', value: kpi.gfwBlocked, color: 'var(--np-status-error)', label: '已封锁' },
+                { key: 'untested', value: kpi.gfwUntested, color: 'var(--np-status-idle)', label: '未检测' },
+              ]}
+              total={kpi.total}
             />
-          )}
+          </div>
 
-          {/* Agent 可升级提示 */}
-          {upgradableIds.length > 0 && (
-            <Alert
-              style={{ marginBottom: 16 }}
-              message={
-                <Space wrap size={[8, 8]}>
-                  <span>
-                    <UpCircleOutlined style={{ color: statusColors.warning }} /> {upgradableIds.length} 台服务器的 Agent 可升级到 v{latestAgent?.version}
-                  </span>
-                  <Popover
-                    title={`v${latestAgent?.version} 更新内容`}
-                    content={
-                      <div style={{ maxWidth: 360, whiteSpace: 'pre-wrap', fontSize: 12 }}>
-                        {latestAgent?.releaseNotes || '暂无更新说明'}
-                      </div>
-                    }
-                    trigger="click"
-                  >
-                    <Button size="small" icon={<InfoCircleOutlined />}>查看更新内容</Button>
-                  </Popover>
-                  <Button
-                    size="small"
-                    icon={<SyncOutlined />}
-                    loading={agentUpdateBatchMutation.isPending}
-                    onClick={handleBulkAgentUpdate}
-                  >
-                    一键升级全部
-                  </Button>
-                </Space>
-              }
-              type="warning"
-              showIcon={false}
-            />
-          )}
+          <div
+            className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] p-3.5"
+            style={{ boxShadow: 'var(--np-shadow-card)' }}
+          >
+            <span className="text-[12px] text-[var(--np-text-secondary)]">Agent 覆盖</span>
+            <div className="flex items-baseline gap-1.5 font-mono text-[22px] font-semibold leading-none tabular-nums text-[var(--np-text-primary)]">
+              <KpiNumber value={kpi.agentInstalled} />
+              <span className="text-[13px] font-normal text-[var(--np-text-muted)]">
+                / {kpi.total}
+              </span>
+            </div>
+            <span className="text-[11.5px] text-[var(--np-text-muted)]">
+              {upgradableIds.length > 0 ? `${upgradableIds.length} 台可升级` : '均已安装或最新'}
+            </span>
+          </div>
 
-          {/* 内容区：错误 / 空状态 / 表格 / 卡片 */}
-          {isError ? (
-            <EmptyState
-              title="加载失败"
-              description="无法获取服务器列表，请检查网络连接后重试"
-              actionLabel="重新加载"
-              onAction={() => refetch()}
-            />
-          ) : filteredData.length === 0 ? (
-            <EmptyState
-              title={hasActiveFilter ? '没有匹配的服务器' : '还没有服务器'}
-              description={hasActiveFilter ? '试试调整搜索关键词或筛选条件' : '添加第一台服务器，开始部署和管理你的节点'}
-              actionLabel={hasActiveFilter ? undefined : '新增服务器'}
-              onAction={hasActiveFilter ? undefined : handleAddServer}
-            />
-          ) : viewMode === 'table' ? (
-            <Table
-              rowKey="id"
-              size="middle"
-              dataSource={filteredData}
-              columns={columns}
-              scroll={{ x: 'max-content' }}
-              rowSelection={{
-                selectedRowKeys,
-                onChange: (keys) => setSelectedRowKeys(keys as string[]),
-              }}
-              pagination={{ pageSize: 10, showTotal: (total) => `共 ${total} 条` }}
-            />
-          ) : (
-            <Row gutter={[16, 16]}>
-              {filteredData.map((server) => (
-                <Col key={server.id} xs={24} sm={12} lg={8} xl={6}>
-                  <ServerCard
-                    server={server}
-                    testingSsh={testingSshId === server.id || bulkTestingIds.has(server.id)}
-                    onEdit={handleEdit}
-                    onInstall={setInstallTarget}
-                    onDelete={handleDelete}
-                    onForceDelete={handleForceDelete}
-                    onTestSsh={(s) => testSshMutation.mutate(s.id)}
-                  />
-                </Col>
-              ))}
-            </Row>
+          <div
+            className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] p-3.5"
+            style={{ boxShadow: 'var(--np-shadow-card)' }}
+          >
+            <span className="text-[12px] text-[var(--np-text-secondary)]">合计实时吞吐</span>
+            <div className="flex flex-col gap-0.5 font-mono text-[13px] font-medium leading-tight tabular-nums text-[var(--np-text-primary)]">
+              <span className="inline-flex items-center gap-1">
+                <ArrowUp size={12} style={{ color: 'var(--chart-2)' }} aria-label="上行" />
+                {formatRate(kpi.totalOut)}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[var(--np-text-secondary)]">
+                <ArrowDown size={12} style={{ color: 'var(--chart-1)' }} aria-label="下行" />
+                {formatRate(kpi.totalIn)}
+              </span>
+            </div>
+            <span className="text-[11.5px] text-[var(--np-text-muted)]">所有纳管服务器当前瞬时值</span>
+          </div>
+        </div>
+      )}
+
+      {/* 筛选工具条（直铺画布，消除多余套娃边框） */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Input.Search
+          placeholder="搜索名称或 IP"
+          allowClear
+          style={{ width: isMobile ? '100%' : 210 }}
+          onChange={(e) => {
+            const value = e.target.value;
+            if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+            searchTimerRef.current = setTimeout(() => setSearchText(value), 300);
+          }}
+        />
+        <Select
+          placeholder="状态"
+          allowClear
+          style={{ width: isMobile ? 'calc(50% - 4px)' : 116 }}
+          onChange={(v) => setStatusFilter(v)}
+          options={[
+            { value: 'ONLINE', label: '在线' },
+            { value: 'OFFLINE', label: '离线' },
+            { value: 'UNKNOWN', label: '未知' },
+            { value: 'ERROR', label: '异常' },
+          ]}
+        />
+        <Select
+          mode="multiple"
+          placeholder="标签筛选"
+          allowClear
+          style={{ width: isMobile ? '100%' : 150, minWidth: isMobile ? undefined : 150 }}
+          onChange={(v) => setTagsFilter(v)}
+          options={allTags.map((t) => ({ value: t, label: t }))}
+        />
+        <Select
+          placeholder="区域"
+          allowClear
+          style={{ width: isMobile ? 'calc(50% - 4px)' : 116 }}
+          onChange={(v) => setRegionFilter(v)}
+          options={allRegions.map((r) => ({ value: r, label: r }))}
+        />
+
+        {/* 视图切换：表格 / 卡片 / 地图 */}
+        <div
+          role="group"
+          aria-label="切换视图模式"
+          className={cn(
+            'inline-flex items-center rounded-md border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] p-0.5',
+            !isMobile && 'ml-auto',
           )}
-        </AppCard>
+        >
+          {viewOptions.map((opt) => {
+            const active = viewMode === opt.value;
+            return (
+              <Tooltip key={opt.value} title={opt.label}>
+                <button
+                  type="button"
+                  aria-label={opt.label}
+                  aria-pressed={active}
+                  onClick={() => switchView(opt.value)}
+                  className={cn(
+                    'inline-flex h-7 w-8 cursor-pointer items-center justify-center rounded transition-colors',
+                    active
+                      ? 'bg-[var(--np-accent-subtle)] text-[var(--np-accent)]'
+                      : 'text-[var(--np-text-secondary)] hover:text-[var(--np-text-primary)]',
+                  )}
+                >
+                  {opt.icon}
+                </button>
+              </Tooltip>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 批量操作栏 */}
+      {selectedRowKeys.length > 0 && (
+        <Alert
+          style={{ marginBottom: 12 }}
+          message={
+            <div className="flex flex-wrap items-center gap-2">
+              <span>已选 {selectedRowKeys.length} 台服务器</span>
+              <Button
+                size="small"
+                icon={<CheckCircle2 size={13} />}
+                loading={bulkTestingIds.size > 0}
+                onClick={handleBulkTestSsh}
+              >
+                批量测试 SSH
+              </Button>
+              <Button
+                size="small"
+                danger
+                icon={<Trash2 size={13} />}
+                onClick={handleBulkDelete}
+              >
+                批量删除
+              </Button>
+              <Button size="small" onClick={() => setSelectedRowKeys([])}>
+                取消选择
+              </Button>
+            </div>
+          }
+          type="info"
+          showIcon={false}
+        />
+      )}
+
+      {/* Agent 可升级提示 */}
+      {upgradableIds.length > 0 && (
+        <Alert
+          style={{ marginBottom: 12 }}
+          message={
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <ArrowUpCircle size={14} style={{ color: statusColors.warning }} />
+                {upgradableIds.length} 台服务器的 Agent 可升级到 v{latestAgent?.version}
+              </span>
+              <Popover
+                title={`v${latestAgent?.version} 更新内容`}
+                content={
+                  <div style={{ maxWidth: 360, whiteSpace: 'pre-wrap', fontSize: 12 }}>
+                    {latestAgent?.releaseNotes || '暂无更新说明'}
+                  </div>
+                }
+                trigger="click"
+              >
+                <Button size="small" icon={<Info size={13} />}>
+                  查看更新内容
+                </Button>
+              </Popover>
+              <Button
+                size="small"
+                icon={<RefreshCw size={13} />}
+                loading={agentUpdateBatchMutation.isPending}
+                onClick={handleBulkAgentUpdate}
+              >
+                一键升级全部
+              </Button>
+            </div>
+          }
+          type="warning"
+          showIcon={false}
+        />
+      )}
+
+      {/* 内容区：骨架屏 / 错误 / 空状态 / 表格 / 卡片 / 地图 */}
+      {isLoading ? (
+        viewMode === 'card' ? <CardGridSkeleton /> : <TableSkeleton />
+      ) : isError ? (
+        <EmptyState
+          title="加载失败"
+          description="无法获取服务器列表，请检查网络连接后重试"
+          actionLabel="重新加载"
+          onAction={() => refetch()}
+        />
+      ) : filteredData.length === 0 ? (
+        <EmptyState
+          title={hasActiveFilter ? '没有匹配的服务器' : '还没有服务器'}
+          description={hasActiveFilter ? '试试调整搜索关键词或筛选条件' : '添加第一台服务器，开始部署和管理你的节点'}
+          actionLabel={hasActiveFilter ? undefined : '新增服务器'}
+          onAction={hasActiveFilter ? undefined : handleAddServer}
+        />
+      ) : viewMode === 'table' ? (
+        <DataTable<Server>
+          data={filteredData}
+          columns={columns}
+          getRowId={(s) => s.id}
+          pageSize={10}
+          enableSorting
+          ariaLabel="服务器列表"
+          rowSelection={{
+            selectedIds: selectedRowKeys,
+            onChange: setSelectedRowKeys,
+          }}
+        />
+      ) : viewMode === 'card' ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {filteredData.map((server) => (
+            <ServerCard
+              key={server.id}
+              server={server}
+              testingSsh={testingSshId === server.id || bulkTestingIds.has(server.id)}
+              onEdit={handleEdit}
+              onInstall={setInstallTarget}
+              onDelete={handleDelete}
+              onForceDelete={handleForceDelete}
+              onTestSsh={(s) => testSshMutation.mutate(s.id)}
+            />
+          ))}
+        </div>
+      ) : (
+        <ServerGeoMap
+          servers={filteredData}
+          arcs={mapArcs}
+          onSelectServer={(s) => router.push(`/servers/${s.id}`)}
+        />
       )}
 
       <ServerFormModal
@@ -752,7 +1133,10 @@ export default function ServersPage() {
           serverId={autoSetupTarget.server.id}
           serverName={autoSetupTarget.server.name}
           templateIds={autoSetupTarget.templateIds}
-          onClose={() => { setAutoSetupTarget(null); qc.invalidateQueries({ queryKey: ['servers'] }); }}
+          onClose={() => {
+            setAutoSetupTarget(null);
+            qc.invalidateQueries({ queryKey: ['servers'] });
+          }}
         />
       )}
     </>

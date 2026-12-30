@@ -72,6 +72,11 @@ with sync_playwright() as p:
             page.wait_for_load_state('networkidle')
 
         def choose(label, text):
+            if label == '协议预设':
+                radio = page.get_by_role('radio').filter(has_text=text)
+                radio.click()
+                expect(radio).to_be_checked()
+                return
             page.get_by_label(label, exact=True).click()
             page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter(has_text=text).click()
             expect(page.locator('.ant-select-dropdown:visible')).to_have_count(0)

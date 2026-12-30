@@ -1,11 +1,10 @@
 'use client';
 
-import { useState } from 'react';
-import { Modal, Spin, Button, Space, QRCode, Empty, Alert, Tabs, Typography, theme as antdTheme } from 'antd';
+import { Modal, Spin, Button, Space, Empty, Alert, Tabs, Typography } from 'antd';
+import { QRCodeSVG } from 'qrcode.react';
 import { useQuery } from '@tanstack/react-query';
 import { nodesApi } from '@/lib/api';
 import CopyButton from '@/components/common/CopyButton';
-import { useThemeTokens } from '@/theme/ThemeContext';
 import { solidStatusColors } from '@/theme/semantic';
 import type { Node } from '@/types/api';
 
@@ -16,27 +15,16 @@ interface Props {
 
 /** 链接展示行：token 化底色块 + 等宽字体 + 复制按钮 */
 function LinkBlock({ url, label }: { url: string; label?: string }) {
-  const { token } = antdTheme.useToken();
   return (
     <div>
       {label && (
-        <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+        <span className="mb-1.5 block text-[12px] text-[var(--np-text-secondary)]">
           {label}
-        </Typography.Text>
+        </span>
       )}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          background: token.colorFillQuaternary,
-          border: `1px solid ${token.colorBorderSecondary}`,
-          borderRadius: token.borderRadius,
-          padding: '6px 8px 6px 12px',
-        }}
-      >
+      <div className="flex items-center gap-2 rounded-[6px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] py-1.5 pr-2 pl-3">
         <Typography.Text
-          style={{ flex: 1, minWidth: 0, fontSize: 12, fontFamily: token.fontFamilyCode }}
+          className="min-w-0 flex-1 font-mono text-[12px]"
           ellipsis={{ tooltip: url }}
         >
           {url}
@@ -49,50 +37,25 @@ function LinkBlock({ url, label }: { url: string; label?: string }) {
 
 /** 二维码卡片：始终保持白底黑码，暗色主题下也可正常扫码 */
 function QrCard({ value, size = 200 }: { value: string; size?: number }) {
-  const { token } = antdTheme.useToken();
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-      <div
-        style={{
-          padding: 12,
-          background: '#fff',
-          border: `1px solid ${token.colorBorderSecondary}`,
-          borderRadius: token.borderRadiusLG,
-          lineHeight: 0,
-        }}
-      >
-        <QRCode value={value} size={size} color="#000" bgColor="#fff" bordered={false} />
+    <div className="flex flex-col items-center gap-2">
+      <div className="rounded-[8px] border border-[var(--np-border-default)] bg-white p-3 leading-none">
+        <QRCodeSVG value={value} size={size} fgColor="#000000" bgColor="#ffffff" level="M" />
       </div>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        扫码导入客户端
-      </Typography.Text>
+      <span className="text-[12px] text-[var(--np-text-muted)]">扫码导入客户端</span>
     </div>
   );
 }
 
-/** Hiddify 一键导入主按钮：语义成功色 + hover 抬升 */
+/** Hiddify 一键导入主按钮：AA 实心语义成功色 */
 function HiddifyImportButton({ url }: { url: string }) {
-  const tokens = useThemeTokens();
-  const [hover, setHover] = useState(false);
   return (
-    <a href={url}>
-      <Button
-        type="primary"
-        size="large"
-        style={{
-          background: solidStatusColors.success,
-          borderColor: solidStatusColors.success,
-          fontWeight: 500,
-          padding: '0 32px',
-          transform: hover ? 'translateY(-1px)' : 'none',
-          boxShadow: hover ? tokens.cardShadowHover : 'none',
-          transition: 'transform 0.2s ease, box-shadow 0.2s ease',
-        }}
-        onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
-      >
-        一键导入 Hiddify
-      </Button>
+    <a
+      href={url}
+      className="inline-flex h-10 items-center justify-center rounded-[6px] px-8 text-[14px] font-medium text-white no-underline transition-opacity duration-150 hover:opacity-92 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--np-accent)]"
+      style={{ background: solidStatusColors.success }}
+    >
+      一键导入 Hiddify
     </a>
   );
 }
@@ -118,11 +81,17 @@ export default function NodeShareModal({ node, onClose }: Props) {
       width={560}
       style={{ maxWidth: '95vw' }}
     >
-      {cdnPilot && <Alert type="info" showIcon message="通过订阅分享 CDN 试点"
-        description="为保持源站隐藏和已验证的 CF 地址，此节点不生成直接域名分享链接。请在订阅管理中加入节点，并选择 XHTTP 试点导出；Shadowrocket 在确认兼容前继续使用原 WS 订阅。"
-        action={<Button href="/subscriptions" onClick={onClose}>订阅管理</Button>} />}
+      {cdnPilot && (
+        <Alert
+          type="info"
+          showIcon
+          message="通过订阅分享 CDN 试点"
+          description="为保持源站隐藏和已验证的 CF 地址，此节点不生成直接域名分享链接。请在订阅管理中加入节点，并选择 XHTTP 试点导出；Shadowrocket 在确认兼容前继续使用原 WS 订阅。"
+          action={<Button href="/subscriptions" onClick={onClose}>订阅管理</Button>}
+        />
+      )}
       {!cdnPilot && isLoading && (
-        <div style={{ textAlign: 'center', padding: '32px 0' }}>
+        <div className="py-8 text-center">
           <Spin />
         </div>
       )}
@@ -150,7 +119,7 @@ export default function NodeShareModal({ node, onClose }: Props) {
               key: 'uri',
               label: '通用链接',
               children: (
-                <Space direction="vertical" style={{ width: '100%' }} size={16}>
+                <Space orientation="vertical" style={{ width: '100%' }} size={16}>
                   <LinkBlock url={uri} label="分享链接" />
                   <QrCard value={uri} />
                 </Space>
@@ -160,17 +129,20 @@ export default function NodeShareModal({ node, onClose }: Props) {
               key: 'hiddify',
               label: 'Hiddify',
               children: (
-                <Space direction="vertical" style={{ width: '100%' }} size={16}>
+                <Space orientation="vertical" style={{ width: '100%' }} size={16}>
                   <Typography.Text type="secondary" style={{ fontSize: 13 }}>
                     推荐使用 Hiddify 客户端，全平台免费开源
                   </Typography.Text>
-                  <div style={{ textAlign: 'center' }}>
+                  <div className="text-center">
                     <HiddifyImportButton url={`hiddify://import/${uri}#NextPanel`} />
                   </div>
                   <QrCard value={uri} />
-                  <div style={{ textAlign: 'center' }}>
+                  <div className="text-center">
                     <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      下载 Hiddify：<Typography.Link href="https://hiddify.com" target="_blank">hiddify.com</Typography.Link>
+                      下载 Hiddify：
+                      <Typography.Link href="https://hiddify.com" target="_blank">
+                        hiddify.com
+                      </Typography.Link>
                     </Typography.Text>
                   </div>
                 </Space>
