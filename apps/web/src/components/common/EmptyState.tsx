@@ -1,6 +1,7 @@
 'use client';
 
-import { Button, Empty, Typography } from 'antd';
+import { Inbox } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 interface EmptyStateProps {
   title: string;
@@ -9,30 +10,25 @@ interface EmptyStateProps {
   onAction?: () => void;
 }
 
-/** 统一空状态：标题 + 描述 + 引导操作按钮 */
-export default function EmptyState({ title, description, actionLabel, onAction }: EmptyStateProps) {
+/** 统一空状态：单色矢量图标 + 标题 + 描述 + 引导操作按钮 */
+export default function EmptyState({
+  title,
+  description,
+  actionLabel,
+  onAction,
+}: EmptyStateProps) {
   return (
-    <Empty
-      image={Empty.PRESENTED_IMAGE_SIMPLE}
-      style={{ padding: '48px 0' }}
-      description={
-        <div>
-          <Typography.Text strong style={{ fontSize: 15, display: 'block' }}>
-            {title}
-          </Typography.Text>
-          {description && (
-            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-              {description}
-            </Typography.Text>
-          )}
-        </div>
-      }
-    >
+    <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+      <Inbox className="size-9 text-[var(--np-text-muted)]" strokeWidth={1.4} aria-hidden="true" />
+      <div className="text-[14.5px] font-semibold text-[var(--np-text-primary)]">{title}</div>
+      {description && (
+        <p className="m-0 max-w-md text-[13px] text-[var(--np-text-secondary)]">{description}</p>
+      )}
       {onAction && actionLabel && (
-        <Button type="primary" onClick={onAction} style={{ marginTop: 8 }}>
+        <Button variant="primary" className="mt-2" onClick={onAction}>
           {actionLabel}
         </Button>
       )}
-    </Empty>
+    </div>
   );
 }

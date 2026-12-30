@@ -1,21 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { Modal, Steps, Button, Typography, Space, Row, Col, theme as antdTheme } from 'antd';
-import {
-  CloudServerOutlined,
-  NodeIndexOutlined,
-  LinkOutlined,
-  RocketOutlined,
-  CheckCircleOutlined,
-  DeploymentUnitOutlined,
-  PlusOutlined,
-} from '@ant-design/icons';
-
-import AppCard from '@/components/common/AppCard';
-import { statusColors } from '@/theme/semantic';
-
-const { Title, Paragraph, Text } = Typography;
+import { CheckCircle2, Link2, Network, Plus, Server } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Steps } from '@/components/ui/display';
 
 interface Props {
   open: boolean;
@@ -23,44 +12,31 @@ interface Props {
   onAddServer: () => void;
 }
 
-const features = [
+const FEATURES = [
   {
-    icon: <CloudServerOutlined style={{ fontSize: 28, color: statusColors.info }} />,
+    icon: <Server className="size-6 text-[var(--chart-1)]" aria-hidden="true" />,
     title: '服务器管理',
-    desc: '通过 SSH 管理你的 VPS，查看实时资源监控',
+    desc: '通过 SSH 管理 VPS，查看实时资源监控',
   },
   {
-    icon: <NodeIndexOutlined style={{ fontSize: 28, color: statusColors.success }} />,
+    icon: <Network className="size-6 text-[var(--chart-2)]" aria-hidden="true" />,
     title: '节点部署',
-    desc: '一键部署 Xray / Sing-Box / V2Ray 代理节点',
+    desc: '一键部署 Xray / Sing-Box / V2Ray 节点',
   },
   {
-    icon: <LinkOutlined style={{ fontSize: 28, color: '#722ed1' }} />,
+    icon: <Link2 className="size-6 text-[var(--chart-4)]" aria-hidden="true" />,
     title: '订阅管理',
     desc: '生成 Clash / V2Ray / Sing-Box 订阅链接',
   },
 ];
 
-const steps = [
-  {
-    icon: <CloudServerOutlined />,
-    title: '添加服务器',
-    desc: '填写服务器 IP 和 SSH 凭证，一键完成接入',
-  },
-  {
-    icon: <DeploymentUnitOutlined />,
-    title: '创建节点',
-    desc: '选择协议预设，自动生成节点配置',
-  },
-  {
-    icon: <RocketOutlined />,
-    title: '一键部署',
-    desc: '点击部署，实时查看 SSH 日志，完成后即可使用',
-  },
+const ONBOARD_STEPS = [
+  { title: '添加服务器', desc: '填写服务器 IP 和 SSH 凭证，一键完成接入' },
+  { title: '创建节点', desc: '选择协议预设，自动生成节点配置' },
+  { title: '一键部署', desc: '点击部署，实时查看 SSH 日志，完成后即可使用' },
 ];
 
 export default function WelcomeModal({ open, onClose, onAddServer }: Props) {
-  const { token } = antdTheme.useToken();
   const [current, setCurrent] = useState(0);
 
   function handleClose() {
@@ -74,114 +50,114 @@ export default function WelcomeModal({ open, onClose, onAddServer }: Props) {
   }
 
   const footer = (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-      <Button type="text" onClick={handleClose}>跳过</Button>
-      <Space>
+    <div className="flex w-full items-center justify-between gap-2">
+      <Button variant="ghost" onClick={handleClose}>
+        跳过
+      </Button>
+      <div className="flex items-center gap-2">
         {current > 0 && (
           <Button onClick={() => setCurrent((c) => c - 1)}>上一步</Button>
         )}
         {current < 2 ? (
-          <Button type="primary" onClick={() => setCurrent((c) => c + 1)}>下一步</Button>
+          <Button variant="primary" onClick={() => setCurrent((c) => c + 1)}>
+            下一步
+          </Button>
         ) : (
-          <Space>
+          <>
             <Button onClick={handleClose}>稍后再说</Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={handleAddServer}>
+            <Button
+              variant="primary"
+              icon={<Plus className="size-3.5" aria-hidden="true" />}
+              onClick={handleAddServer}
+            >
               立即添加服务器
             </Button>
-          </Space>
+          </>
         )}
-      </Space>
+      </div>
     </div>
   );
 
   return (
-    <Modal
+    <Dialog
       open={open}
-      onCancel={handleClose}
+      onClose={handleClose}
+      title="快速开始"
       width={600}
-      style={{ maxWidth: '95vw' }}
       footer={footer}
-      closable
-      destroyOnHidden
     >
       <Steps
         current={current}
-        size="small"
-        style={{ marginBottom: 32 }}
-        items={[
-          { title: '欢迎' },
-          { title: '快速上手' },
-          { title: '开始配置' },
-        ]}
+        className="mb-6"
+        items={[{ title: '欢迎' }, { title: '快速上手' }, { title: '开始配置' }]}
       />
 
       {current === 0 && (
         <div>
-          <Title level={4} style={{ textAlign: 'center', marginBottom: 8 }}>
-            🎉 欢迎使用 NextPanel
-          </Title>
-          <Paragraph type="secondary" style={{ textAlign: 'center', marginBottom: 28 }}>
-            一个轻量的代理节点管理面板，帮助你快速部署和管理代理服务
-          </Paragraph>
-          <Row gutter={16}>
-            {features.map((f) => (
-              <Col span={8} key={f.title}>
-                <AppCard
-                  size="small"
-                  style={{ textAlign: 'center', height: '100%' }}
-                >
-                  <div style={{ marginBottom: 12 }}>{f.icon}</div>
-                  <Text strong style={{ display: 'block', marginBottom: 6 }}>{f.title}</Text>
-                  <Text type="secondary" style={{ fontSize: 12 }}>{f.desc}</Text>
-                </AppCard>
-              </Col>
+          <h2 className="m-0 text-center text-[18px] font-semibold text-[var(--np-text-primary)]">
+            欢迎使用 NextPanel
+          </h2>
+          <p className="mt-2 mb-6 text-center text-[13px] text-[var(--np-text-secondary)]">
+            轻量的多协议代理节点管理面板，帮助你快速部署与观测服务
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {FEATURES.map((f) => (
+              <div
+                key={f.title}
+                className="flex flex-col items-center gap-2 rounded-[8px] border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] p-4 text-center"
+              >
+                {f.icon}
+                <div className="text-[13.5px] font-semibold text-[var(--np-text-primary)]">
+                  {f.title}
+                </div>
+                <div className="text-[12px] leading-relaxed text-[var(--np-text-secondary)]">
+                  {f.desc}
+                </div>
+              </div>
             ))}
-          </Row>
+          </div>
         </div>
       )}
 
       {current === 1 && (
         <div>
-          <Title level={4} style={{ textAlign: 'center', marginBottom: 28 }}>
+          <h2 className="m-0 mb-5 text-center text-[18px] font-semibold text-[var(--np-text-primary)]">
             三步快速上手
-          </Title>
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
-            {steps.map((s, i) => (
-              <AppCard
+          </h2>
+          <div className="flex flex-col gap-3">
+            {ONBOARD_STEPS.map((s, i) => (
+              <div
                 key={s.title}
-                size="small"
+                className="flex items-start gap-3.5 rounded-[8px] border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] p-4"
               >
-                <Space size={16} align="start">
-                  <div style={{
-                    width: 40, height: 40, borderRadius: '50%',
-                    background: token.colorPrimaryBg, display: 'flex',
-                    alignItems: 'center', justifyContent: 'center',
-                    fontSize: 18, color: token.colorPrimary, flexShrink: 0,
-                  }}>
-                    {i + 1}
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--np-accent-subtle)] font-mono text-[13px] font-semibold text-[var(--np-accent)]">
+                  {i + 1}
+                </span>
+                <div>
+                  <div className="text-[13.5px] font-semibold text-[var(--np-text-primary)]">
+                    {s.title}
                   </div>
-                  <div>
-                    <Text strong style={{ display: 'block', marginBottom: 4 }}>
-                      {s.title}
-                    </Text>
-                    <Text type="secondary" style={{ fontSize: 13 }}>{s.desc}</Text>
+                  <div className="mt-0.5 text-[12.5px] text-[var(--np-text-secondary)]">
+                    {s.desc}
                   </div>
-                </Space>
-              </AppCard>
+                </div>
+              </div>
             ))}
-          </Space>
+          </div>
         </div>
       )}
 
       {current === 2 && (
-        <div style={{ textAlign: 'center', padding: '16px 0 8px' }}>
-          <CheckCircleOutlined style={{ fontSize: 48, color: statusColors.success, marginBottom: 16 }} />
-          <Title level={4} style={{ marginBottom: 8 }}>准备好了！</Title>
-          <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-            现在就添加第一台服务器，开始你的部署之旅
-          </Paragraph>
+        <div className="flex flex-col items-center gap-3 py-4 text-center">
+          <CheckCircle2 className="size-11 text-[var(--np-status-online)]" strokeWidth={1.6} aria-hidden="true" />
+          <h2 className="m-0 text-[18px] font-semibold text-[var(--np-text-primary)]">
+            准备好了
+          </h2>
+          <p className="m-0 text-[13px] text-[var(--np-text-secondary)]">
+            现在就添加第一台服务器，开始部署和管理你的节点
+          </p>
         </div>
       )}
-    </Modal>
+    </Dialog>
   );
 }

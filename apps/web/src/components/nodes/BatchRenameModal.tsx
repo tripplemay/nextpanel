@@ -1,27 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  App,
-  Button,
-  Checkbox,
-  Empty,
-  Input,
-  Modal,
-  Segmented,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from 'antd';
 import { RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { buildBatchRenamePlan, type BatchRenamePlanItem } from '@nextpannel/shared';
 import type { AxiosError } from 'axios';
-import type { ColumnType } from 'antd/es/table';
+import type { ColumnDef } from '@tanstack/react-table';
 import { nodesApi } from '@/lib/api';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Checkbox, Segmented } from '@/components/ui/disclosure';
+import { Alert, Badge, Empty } from '@/components/ui/display';
+import { DataTable, type DataTableColumnMeta } from '@/components/ui/data-table';
 import { StatusDotLabel } from '@/components/ui/atoms';
 import type { Node, Server } from '@/types/api';
 
@@ -103,7 +96,6 @@ function InlineNameDiff({ current, next }: { current: string; next: string }) {
 }
 
 export default function BatchRenameModal({ open, nodes, servers, onClose }: Props) {
-  const { message } = App.useApp();
   const qc = useQueryClient();
   const { isMobile } = useIsMobile();
 
@@ -203,10 +195,7 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
     return errors;
   }, [plan, selectedIds, selectedSet, draftNames]);
 
-  const changedCount = useMemo(
-    () => plan.filter((item) => item.changed).length,
-    [plan],
-  );
+  const changedCount = useMemo(() => plan.filter((item) => item.changed).length, [plan]);
   const effectiveSelectedCount = useMemo(
     () => selectedIds.filter((id) => {
       const item = plan.find((entry) => entry.id === id);
@@ -242,7 +231,7 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
       .filter((item) => item.targetName && item.targetName !== item.currentName.trim());
 
     if (targets.length === 0) {
-      message.info('没有需要更新名称的节点');
+      toast.info('没有需要更新名称的节点');
       return;
     }
 
@@ -271,7 +260,7 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
     setSubmitting(false);
 
     if (failedIds.length === 0) {
-      message.success(`已批量重命名 ${okCount} 个节点`);
+      toast.success(`已批量重命名 ${okCount} 个节点`);
       onClose();
       return;
     }
@@ -283,8 +272,8 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
         : item;
     }));
     setSelectedIds(failedIds);
-    message.warning(`成功 ${okCount} 个，失败 ${failedIds.length} 个，请检查失败项后重试`);
-  }, [hasValidationError, submitting, plan, selectedSet, draftNames, message, qc, onClose]);
+    toast.warning(`成功 ${okCount} 个，失败 ${failedIds.length} 个，请检查失败项后重试`);
+  }, [hasValidationError, submitting, plan, selectedSet, draftNames, qc, onClose]);
 
   const toggleSelect = useCallback((id: string, checked: boolean) => {
     setSelectedIds((prev) => (checked
@@ -304,24 +293,25 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
       );
     }
     const isModified = (draftNames[item.id] ?? '').trim() !== item.currentName.trim();
-    if (!isModified) return <Tag style={{ margin: 0 }}>无变更</Tag>;
+    if (!isModified) return <Badge variant="neutral">无变更</Badge>;
     return selectedSet.has(item.id)
       ? <StatusDotLabel tone="accent" label="待更新" pill />
-      : <Tag style={{ margin: 0 }}>已跳过</Tag>;
+      : <Badge variant="neutral">已跳过</Badge>;
   }, [rowStates, draftNames, selectedSet]);
 
-  const columns: ColumnType<BatchRenamePlanItem>[] = useMemo(() => [
+  const columns: ColumnDef<BatchRenamePlanItem, unknown>[] = useMemo(() => [
     {
-      title: '当前名称',
-      dataIndex: 'currentName',
-      width: '32%',
-      render: (_: unknown, item: BatchRenamePlanItem) => {
+      id: 'currentName',
+      header: '当前名称',
+      meta: { width: '32%' } satisfies DataTableColumnMeta,
+      cell: ({ row }) => {
+        const item = row.original;
         const node = nodeById.get(item.id);
         return (
           <div className="min-w-0">
-            <Typography.Text ellipsis={{ tooltip: item.currentName }} style={{ display: 'block' }}>
+            <span title={item.currentName} className="block truncate text-[13px] text-[var(--np-text-primary)]">
               {item.currentName}
-            </Typography.Text>
+            </span>
             {node && (
               <span className="font-mono text-[11.5px] text-[var(--np-text-muted)]">
                 {[node.protocol, node.transport, node.tls !== 'NONE' ? node.tls : null].filter(Boolean).join(' · ')}
@@ -332,21 +322,22 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
       },
     },
     {
-      title: '建议新名称（可编辑）',
-      key: 'newName',
-      render: (_: unknown, item: BatchRenamePlanItem) => {
+      id: 'newName',
+      header: '建议新名称（可编辑）',
+      meta: { minWidth: 260 } satisfies DataTableColumnMeta,
+      cell: ({ row }) => {
+        const item = row.original;
         const err = validationErrors[item.id];
         const rowErr = rowStates[item.id]?.error;
         const draft = draftNames[item.id] ?? '';
         return (
           <div>
             <Input
-              size="small"
               maxLength={128}
               disabled={submitting || !selectedSet.has(item.id)}
-              status={err || rowErr ? 'error' : undefined}
               value={draft}
               aria-label={`${item.currentName} 的新名称`}
+              aria-invalid={!!(err || rowErr)}
               onChange={(e) => {
                 const value = e.target.value;
                 setDraftNames((prev) => ({ ...prev, [item.id]: value }));
@@ -354,50 +345,55 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
                   ? { ...prev, [item.id]: { status: 'idle' } }
                   : prev));
               }}
+              className="h-7 text-[12.5px]"
             />
             {selectedSet.has(item.id) && (
               <InlineNameDiff current={item.currentName} next={draft} />
             )}
             {(err || rowErr) && (
-              <Typography.Text type="danger" style={{ fontSize: 12, display: 'block', marginTop: 2 }}>
+              <p role="alert" className="mt-0.5 mb-0 text-[12px] text-[var(--np-status-error)]">
                 {err ?? rowErr}
-              </Typography.Text>
+              </p>
             )}
           </div>
         );
       },
     },
     {
-      title: '状态',
-      key: 'status',
-      width: 100,
-      align: 'center',
-      render: (_: unknown, item: BatchRenamePlanItem) => renderStatus(item),
+      id: 'status',
+      header: '状态',
+      meta: { width: 100, align: 'center', sticky: 'right' } satisfies DataTableColumnMeta,
+      cell: ({ row }) => renderStatus(row.original),
     },
   ], [nodeById, validationErrors, rowStates, submitting, selectedSet, draftNames, renderStatus]);
 
   return (
-    <Modal
+    <Dialog
       open={open}
-      destroyOnHidden
       title="批量按规则重命名"
       width={840}
-      style={{ maxWidth: '95vw' }}
-      onCancel={onClose}
-      onOk={() => void handleApply()}
-      okText={effectiveSelectedCount > 0 ? `确认重命名 (${effectiveSelectedCount})` : '确认重命名'}
-      cancelText="取消"
-      confirmLoading={submitting}
-      cancelButtonProps={{ disabled: submitting }}
       closable={!submitting}
-      mask={{ closable: !submitting }}
-      okButtonProps={{ disabled: submitting || hasValidationError || effectiveSelectedCount === 0 }}
+      onClose={() => { if (!submitting) onClose(); }}
+      footer={
+        <>
+          <Button variant="outline" disabled={submitting} onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            variant="primary"
+            loading={submitting}
+            disabled={submitting || hasValidationError || effectiveSelectedCount === 0}
+            onClick={() => void handleApply()}
+          >
+            {effectiveSelectedCount > 0 ? `确认重命名 (${effectiveSelectedCount})` : '确认重命名'}
+          </Button>
+        </>
+      }
     >
-      <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+      <div className="flex flex-col gap-3">
         <Alert
-          type="info"
-          showIcon
-          message="仅更新数据库中的节点名称，不触发重新部署或断连"
+          variant="info"
+          title="仅更新数据库中的节点名称，不触发重新部署或断连"
           description="已符合规则的节点默认保持不变，避免无意义改动。VLESS + XHTTP + TLS 节点在未缓存 ALPN 时保守标注为 VLESS-XHTTP-CDN，可在下方直接修改补充 H2 / H3。启用 CF 自动优选的 Mihomo 客户端会在刷新主订阅前暂保留旧策略组名，不影响连通。"
         />
 
@@ -425,33 +421,30 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Segmented
             value={viewMode}
-            onChange={(val) => setViewMode(val as ViewMode)}
+            onValueChange={(val) => setViewMode(val as ViewMode)}
+            ariaLabel="显示范围"
             options={[
               { label: `仅待变更 (${changedCount})`, value: 'changed' },
               { label: `全部节点 (${plan.length})`, value: 'all' },
             ]}
           />
-          <Space size={8}>
+          <div className="flex items-center gap-2">
             <span className="text-[12px] text-[var(--np-text-muted)] tabular-nums">
               已选 {effectiveSelectedCount} 个待更新
             </span>
             <Button
-              size="small"
+              size="sm"
               icon={<RefreshCw className="size-3.5" strokeWidth={1.75} />}
               disabled={submitting}
               onClick={handleResetSuggestions}
             >
               恢复默认建议
             </Button>
-          </Space>
+          </div>
         </div>
 
         {visibleItems.length === 0 ? (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="所有节点名称已符合当前规则，无需调整"
-            style={{ padding: '24px 0' }}
-          />
+          <Empty description="所有节点名称已符合当前规则，无需调整" className="py-6" />
         ) : isMobile ? (
           <div className="flex max-h-[420px] flex-col gap-2 overflow-y-auto">
             {visibleItems.map((item) => {
@@ -468,50 +461,51 @@ export default function BatchRenameModal({ open, nodes, servers, onClose }: Prop
                     <Checkbox
                       checked={checked}
                       disabled={submitting}
-                      onChange={(e) => toggleSelect(item.id, e.target.checked)}
-                    >
-                      <Typography.Text ellipsis style={{ maxWidth: 180 }}>{item.currentName}</Typography.Text>
-                    </Checkbox>
+                      onCheckedChange={(val) => toggleSelect(item.id, val)}
+                      label={<span className="block max-w-[180px] truncate">{item.currentName}</span>}
+                    />
                     {renderStatus(item)}
                   </div>
                   <Input
-                    size="small"
                     maxLength={128}
                     disabled={submitting || !checked}
-                    status={err || rowErr ? 'error' : undefined}
                     value={draft}
                     aria-label={`${item.currentName} 的新名称`}
+                    aria-invalid={!!(err || rowErr)}
                     onChange={(e) => {
                       const value = e.target.value;
                       setDraftNames((prev) => ({ ...prev, [item.id]: value }));
                     }}
+                    className="h-7 text-[12.5px]"
                   />
                   {checked && <InlineNameDiff current={item.currentName} next={draft} />}
                   {(err || rowErr) && (
-                    <Typography.Text type="danger" style={{ fontSize: 12, display: 'block', marginTop: 2 }}>
+                    <p role="alert" className="mt-0.5 mb-0 text-[12px] text-[var(--np-status-error)]">
                       {err ?? rowErr}
-                    </Typography.Text>
+                    </p>
                   )}
                 </div>
               );
             })}
           </div>
         ) : (
-          <Table
-            rowKey="id"
-            size="middle"
-            dataSource={visibleItems}
-            columns={columns}
-            pagination={false}
-            scroll={{ x: 'max-content', y: 400 }}
-            rowSelection={{
-              selectedRowKeys: selectedIds,
-              onChange: (keys) => setSelectedIds(keys.map(String)),
-              getCheckboxProps: () => ({ disabled: submitting }),
-            }}
-          />
+          <div className="max-h-[400px] overflow-y-auto">
+            <DataTable
+              data={visibleItems}
+              columns={columns}
+              getRowId={(item) => item.id}
+              pageSize={0}
+              rowSelection={{
+                selectedIds,
+                onChange: (ids) => {
+                  if (!submitting) setSelectedIds(ids);
+                },
+              }}
+              ariaLabel="批量重命名预览"
+            />
+          </div>
         )}
-      </Space>
-    </Modal>
+      </div>
+    </Dialog>
   );
 }

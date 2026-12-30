@@ -1,8 +1,9 @@
 'use client';
 
-import { useRef, useEffect } from 'react';
-import { App, Button, Tooltip } from 'antd';
-import { CopyOutlined, DownloadOutlined, LoadingOutlined } from '@ant-design/icons';
+import { useRef, useEffect, type CSSProperties } from 'react';
+import { Copy, Download, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Tooltip } from '@/components/ui/overlays';
 import { useThemeTokens } from '@/theme/ThemeContext';
 import type { NpTokens } from '@/theme/tokens';
 
@@ -11,20 +12,20 @@ export type LogStatus = 'idle' | 'running' | 'success' | 'failed' | 'interrupted
 interface LogTerminalProps {
   lines: string[];
   status?: LogStatus;
-  /** 无日志且运行中时的占位文案 */
   runningText?: string;
-  /** 成功时在末尾渲染的状态行（不传则不渲染） */
   successText?: string;
-  /** 失败时在末尾渲染的状态行（不传则不渲染） */
   failedText?: string;
   minHeight?: number;
   maxHeight?: number | string;
-  style?: React.CSSProperties;
+  style?: CSSProperties;
 }
 
 function lineColor(line: string, tokens: NpTokens): string {
   if (/error|failed|失败|错误|✗/i.test(line)) return tokens.logError;
-  if (/成功|完成|completed|success|\bOK\b|已停止|已删除|✓/.test(line) || line.trimStart().startsWith('===')) {
+  if (
+    /成功|完成|completed|success|\bOK\b|已停止|已删除|✓/.test(line) ||
+    line.trimStart().startsWith('===')
+  ) {
     return tokens.logSuccess;
   }
   if (line.trimStart().startsWith('---')) return tokens.logMuted;
@@ -32,8 +33,8 @@ function lineColor(line: string, tokens: NpTokens): string {
 }
 
 /**
- * 统一的暗色日志终端（部署/卸载/Agent 安装/自动配置/历史日志共用）。
- * 自带关键字着色、自动滚底、复制全文与下载。
+ * 统一暗色日志终端（亮暗双主题维持深底保障 ANSI/关键字可读）。
+ * 零 AntD 依赖；复制/下载反馈走 Sonner toast。
  */
 export default function LogTerminal({
   lines,
@@ -46,7 +47,6 @@ export default function LogTerminal({
   style,
 }: LogTerminalProps) {
   const tokens = useThemeTokens();
-  const { message } = App.useApp();
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -60,9 +60,9 @@ export default function LogTerminal({
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(fullText);
-      message.success('日志已复制');
+      toast.success('日志已复制');
     } catch {
-      message.error('复制失败');
+      toast.error('复制失败');
     }
   };
 
@@ -77,76 +77,79 @@ export default function LogTerminal({
   };
 
   return (
-    <div style={{ position: 'relative' }}>
+    <div className="relative">
       {lines.length > 0 && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 8,
-            right: 12,
-            zIndex: 2,
-            display: 'flex',
-            gap: 2,
-            opacity: 0.65,
-          }}
-        >
+        <div className="absolute top-2 right-3 z-[2] flex items-center gap-1">
           <Tooltip title="复制全部">
-            <Button
-              size="small"
-              type="text"
-              icon={<CopyOutlined />}
-              onClick={handleCopy}
+            <button
+              type="button"
+              aria-label="复制全部日志"
+              onClick={() => void handleCopy()}
               style={{ color: tokens.logMuted }}
-            />
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[5px] bg-white/5 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <Copy className="size-3.5" aria-hidden="true" />
+            </button>
           </Tooltip>
           <Tooltip title="下载日志">
-            <Button
-              size="small"
-              type="text"
-              icon={<DownloadOutlined />}
+            <button
+              type="button"
+              aria-label="下载日志"
               onClick={handleDownload}
               style={{ color: tokens.logMuted }}
-            />
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[5px] bg-white/5 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <Download className="size-3.5" aria-hidden="true" />
+            </button>
           </Tooltip>
         </div>
       )}
       <div
+        className="rounded-[8px] border border-[var(--np-border-default)] p-4 font-mono text-[12.5px] leading-[1.65]"
         style={{
           background: tokens.logBg,
           color: tokens.logText,
-          fontFamily: 'monospace',
-          fontSize: 13,
-          padding: 16,
-          borderRadius: 6,
           minHeight,
           maxHeight,
           overflowY: maxHeight ? 'auto' : undefined,
-          lineHeight: 1.7,
+          fontVariantLigatures: 'none',
+          textAutospace: 'no-autospace',
           ...style,
         }}
       >
         {lines.length === 0 && status === 'running' && (
-          <span style={{ color: tokens.logMuted }}>
-            <LoadingOutlined style={{ marginRight: 8 }} />
+          <span
+            style={{ color: tokens.logMuted }}
+            className="inline-flex items-center gap-2"
+          >
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
             {runningText}
           </span>
         )}
         {lines.map((line, i) => (
-          <div key={i} style={{ color: lineColor(line, tokens) }}>
+          <div key={i} className="whitespace-pre-wrap break-words" style={{ color: lineColor(line, tokens) }}>
             {line}
           </div>
         ))}
         {status === 'success' && successText && (
-          <div style={{ color: tokens.logSuccess, marginTop: 8 }}>✓ {successText}</div>
+          <div style={{ color: tokens.logSuccess }} className="mt-2">
+            ✓ {successText}
+          </div>
         )}
         {status === 'failed' && failedText && (
-          <div style={{ color: tokens.logError, marginTop: 8 }}>✗ {failedText}</div>
+          <div style={{ color: tokens.logError }} className="mt-2">
+            ✗ {failedText}
+          </div>
         )}
         {status === 'interrupted' && (
-          <div style={{ color: tokens.logError, marginTop: 8 }}>连接中断，远端任务结果未知；请核对状态，勿直接重复操作。</div>
+          <div style={{ color: tokens.logError }} className="mt-2">
+            连接中断，远端任务结果未知；请核对状态，勿直接重复操作。
+          </div>
         )}
         {status === 'cancelled' && (
-          <div style={{ color: tokens.logMuted, marginTop: 8 }}>已停止接收日志，不代表远端任务已取消。</div>
+          <div style={{ color: tokens.logMuted }} className="mt-2">
+            已停止接收日志，不代表远端任务已取消。
+          </div>
         )}
         <div ref={endRef} />
       </div>

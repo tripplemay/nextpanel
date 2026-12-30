@@ -1,19 +1,19 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Tag, Space, Switch, Dropdown, Typography, Collapse, Empty, Tooltip } from 'antd';
-import { EllipsisOutlined } from '@ant-design/icons';
 import {
   Activity,
   ArrowRight,
   CloudUpload,
   FileText,
   Globe,
+  MoreHorizontal,
   Pencil,
   Plus,
   Share2,
   Trash2,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -27,6 +27,11 @@ import PageHeader from '@/components/common/PageHeader';
 import StatusTag from '@/components/common/StatusTag';
 import EmptyState from '@/components/common/EmptyState';
 import { TableSkeleton } from '@/components/common/skeletons';
+import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm';
+import { Accordion, Switch } from '@/components/ui/disclosure';
+import { DropdownMenu, Tooltip } from '@/components/ui/overlays';
+import { Badge, Empty } from '@/components/ui/display';
 import { DataTable, type DataTableColumnMeta } from '@/components/ui/data-table';
 import { SplitBar, StatusDotLabel, type StatusTone } from '@/components/ui/atoms';
 import { useNodeActions } from '@/hooks/useNodeActions';
@@ -45,7 +50,6 @@ function formatTraffic(bytes: number, hasStats: boolean): string {
   return formatBytes(bytes);
 }
 
-/** 紧凑链式胶囊：SG → JP / SG → SOCKS5 */
 function ChainPill({ node }: { node: Node }) {
   if (node.exitServer) {
     const entryCode = node.server?.countryCode?.toLowerCase();
@@ -82,7 +86,7 @@ function ChainPill({ node }: { node: Node }) {
 }
 
 export default function NodesPage() {
-  const { message, modal } = App.useApp();
+  const confirm = useConfirm();
   const qc = useQueryClient();
 
   const [presetModalOpen, setPresetModalOpen] = useState(false);
@@ -106,8 +110,8 @@ export default function NodesPage() {
   });
 
   useEffect(() => {
-    if (isError) void message.error('加载节点失败');
-  }, [isError, message]);
+    if (isError) toast.error('加载节点失败');
+  }, [isError]);
 
   const nodes = useMemo(() => data ?? [], [data]);
   const nodeActions = useNodeActions({ nodes });
@@ -216,13 +220,13 @@ export default function NodesPage() {
         label: '删除',
         danger: true,
         onClick: () => {
-          modal.confirm({
+          void confirm({
             title: '确认删除该节点？',
             content: '将同步停止并移除代理服务器上的对应服务',
-            okText: '删除',
-            okType: 'danger',
+            confirmText: '删除',
             cancelText: '取消',
-            onOk: () => openDelete(record),
+            danger: true,
+            onConfirm: () => openDelete(record),
           });
         },
       },
@@ -263,6 +267,10 @@ export default function NodesPage() {
       </div>
     );
   }
+
+  const moreIcon = (
+    <MoreHorizontal role="img" aria-label="ellipsis" className="size-3.5" strokeWidth={1.75} />
+  );
 
   const columns: ColumnDef<Node, unknown>[] = useMemo(() => {
     const base: ColumnDef<Node, unknown>[] = [
@@ -328,11 +336,11 @@ export default function NodesPage() {
             <div className="flex items-center gap-2">
               <StatusTag status={r.status} enabled={r.enabled} />
               <Switch
-                size="small"
+                size="sm"
                 checked={r.enabled}
                 loading={togglingId === r.id}
-                aria-label={`${r.name} 启用状态`}
-                onChange={() => toggleNode(r.id)}
+                ariaLabel={`${r.name} 启用状态`}
+                onCheckedChange={() => toggleNode(r.id)}
               />
             </div>
           );
@@ -386,26 +394,33 @@ export default function NodesPage() {
         cell: ({ row }) => {
           const record = row.original;
           return (
-            <Space size={4}>
+            <div className="inline-flex items-center gap-1">
               <Button
-                size="small"
+                size="sm"
                 icon={<Share2 className="size-3.5" strokeWidth={1.75} />}
                 onClick={() => openShare(record)}
               >
                 分享
               </Button>
               <Button
-                size="small"
+                size="sm"
                 icon={<Activity className="size-3.5" strokeWidth={1.75} />}
                 loading={testingId === record.id}
                 onClick={() => testNode(record.id)}
               >
                 测试
               </Button>
-              <Dropdown menu={{ items: buildMoreItems(record) }} trigger={['click']}>
-                <Button size="small" aria-label="更多操作" icon={<EllipsisOutlined />} />
-              </Dropdown>
-            </Space>
+              <DropdownMenu
+                items={buildMoreItems(record)}
+                trigger={
+                  <Button
+                    size="iconSm"
+                    aria-label="更多操作"
+                    icon={moreIcon}
+                  />
+                }
+              />
+            </div>
           );
         },
       },
@@ -419,7 +434,7 @@ export default function NodesPage() {
   }, [isTablet, testResults, testingId, batchTesting, togglingId, summary.maxTraffic]);
 
   const batchButtons = (
-    <Space size={8}>
+    <div className="flex items-center gap-2">
       <Button
         icon={<Pencil className="size-3.5" strokeWidth={1.75} />}
         aria-label="批量重命名"
@@ -437,10 +452,10 @@ export default function NodesPage() {
           ? `停止接收 ${batchProgress.done}/${batchProgress.total}`
           : '批量测试')}
       </Button>
-    </Space>
+    </div>
   );
 
-  const collapseItems = groups.map(({ server, nodes: serverNodes }) => ({
+  const accordionItems = groups.map(({ server, nodes: serverNodes }) => ({
     key: server.id,
     label: (
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -455,7 +470,22 @@ export default function NodesPage() {
             {server.name}
           </span>
         </span>
-        <StatusDotLabel tone={serverStatusTone(server.status)} label={server.status === 'ONLINE' ? '在线' : server.status === 'OFFLINE' ? '离线' : server.status === 'ERROR' ? '异常' : server.status === 'DELETING' ? '删除中' : '未知'} pulse={server.status === 'DELETING'} pill />
+        <StatusDotLabel
+          tone={serverStatusTone(server.status)}
+          label={
+            server.status === 'ONLINE'
+              ? '在线'
+              : server.status === 'OFFLINE'
+                ? '离线'
+                : server.status === 'ERROR'
+                  ? '异常'
+                  : server.status === 'DELETING'
+                    ? '删除中'
+                    : '未知'
+          }
+          pulse={server.status === 'DELETING'}
+          pill
+        />
         {!isMobile && (
           <span className="shrink-0 font-mono text-[12px] text-[var(--np-text-muted)] tabular-nums">
             {[server.ip, server.region, `${serverNodes.length} 个节点`].filter(Boolean).join(' · ')}
@@ -466,27 +496,35 @@ export default function NodesPage() {
             <ServerTagList tags={server.tags} autoTags={server.autoTags ?? []} readonly />
           </span>
         )}
-        <div className="ml-auto shrink-0" onClick={(e) => e.stopPropagation()}>
-          <Button
-            size="small"
-            icon={<Plus className="size-3.5" strokeWidth={1.75} />}
-            onClick={() => openPresetForServer(server.id)}
-          >
-            {!isMobile && '新增节点'}
-          </Button>
-        </div>
       </div>
+    ),
+    extra: (
+      <Button
+        size="sm"
+        icon={<Plus className="size-3.5" strokeWidth={1.75} />}
+        onClick={(e) => {
+          e.stopPropagation();
+          openPresetForServer(server.id);
+        }}
+      >
+        {!isMobile && '新增节点'}
+      </Button>
     ),
     children: serverNodes.length === 0 ? (
       <Empty
-        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        className="py-4"
         description={
           <span>
             暂无节点，
-            <a onClick={() => openPresetForServer(server.id)}>点击新增</a>
+            <button
+              type="button"
+              onClick={() => openPresetForServer(server.id)}
+              className="cursor-pointer bg-transparent p-0 text-[var(--np-accent)] hover:underline"
+            >
+              点击新增
+            </button>
           </span>
         }
-        style={{ padding: '16px 0' }}
       />
     ) : isMobile ? (
       <div className="flex flex-col gap-2">
@@ -525,26 +563,27 @@ export default function NodesPage() {
             <div className="flex items-center justify-between gap-2 border-t border-[var(--np-border-subtle)] pt-2">
               <div className="flex items-center gap-2">
                 <Switch
-                  size="small"
+                  size="sm"
                   checked={node.enabled}
                   loading={togglingId === node.id}
-                  onChange={() => toggleNode(node.id)}
+                  onCheckedChange={() => toggleNode(node.id)}
                 />
                 {renderConnectivity(node)}
               </div>
-              <Space size={4}>
-                <Button size="small" aria-label="分享节点" icon={<Share2 className="size-3.5" strokeWidth={1.75} />} onClick={() => openShare(node)} />
+              <div className="inline-flex items-center gap-1">
+                <Button size="iconSm" aria-label="分享节点" icon={<Share2 className="size-3.5" strokeWidth={1.75} />} onClick={() => openShare(node)} />
                 <Button
-                  size="small"
+                  size="iconSm"
                   aria-label="测试节点"
                   icon={<Activity className="size-3.5" strokeWidth={1.75} />}
                   loading={testingId === node.id}
                   onClick={() => testNode(node.id)}
                 />
-                <Dropdown menu={{ items: buildMoreItems(node) }} trigger={['click']}>
-                  <Button size="small" aria-label="更多操作" icon={<EllipsisOutlined />} />
-                </Dropdown>
-              </Space>
+                <DropdownMenu
+                  items={buildMoreItems(node)}
+                  trigger={<Button size="iconSm" aria-label="更多操作" icon={moreIcon} />}
+                />
+              </div>
             </div>
           </article>
         ))}
@@ -560,31 +599,10 @@ export default function NodesPage() {
     ),
   }));
 
-  const collapseCss = `
-.np-nodes-collapse .ant-collapse-item {
-  border: 1px solid var(--np-border-default);
-  border-radius: 8px !important;
-  margin-bottom: 12px;
-  overflow: hidden;
-  background: var(--np-bg-surface-1);
-  box-shadow: var(--np-shadow-card);
-}
-.np-nodes-collapse .ant-collapse-item:last-child {
-  margin-bottom: 0;
-}
-.np-nodes-collapse .ant-collapse-header {
-  padding: 12px 14px !important;
-}
-.np-nodes-collapse .ant-collapse-content-box {
-  padding: 0 12px 12px !important;
-}
-`;
-
   const firstLoading = isLoading || serversLoading;
 
   return (
     <>
-      <style>{collapseCss}</style>
       <PageHeader
         title="节点管理"
         addLabel="新增节点"
@@ -595,19 +613,18 @@ export default function NodesPage() {
         extra={batchButtons}
       />
 
-      {/* Compact status distribution strip */}
       {!firstLoading && nodes.length > 0 && (
         <div
           className="mb-4 rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] px-4 py-3"
           style={{ boxShadow: 'var(--np-shadow-card)' }}
         >
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-            <div className="flex flex-wrap items-center gap-4 text-[var(--np-text-secondary)]">
+            <div className="flex flex-wrap items-center gap-3 text-[var(--np-text-secondary)]">
               <span className="font-medium text-[var(--np-text-primary)] tabular-nums">
                 共 {nodes.length} 个节点 · {groups.length} 台服务器
               </span>
               {summary.chainCount > 0 && (
-                <Tag style={{ margin: 0, fontSize: 11.5 }}>链式 {summary.chainCount}</Tag>
+                <Badge variant="neutral">链式 {summary.chainCount}</Badge>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-3 tabular-nums text-[var(--np-text-muted)]">
@@ -664,15 +681,13 @@ export default function NodesPage() {
           />
         </div>
       ) : (
-        <Collapse
-          className="np-nodes-collapse"
-          activeKey={activeKeys}
-          onChange={(keys) => {
-            const activeSet = new Set(Array.isArray(keys) ? keys : [keys]);
+        <Accordion
+          items={accordionItems}
+          value={activeKeys}
+          onValueChange={(keys) => {
+            const activeSet = new Set(keys);
             setCollapsedIds(groups.map((g) => g.server.id).filter((id) => !activeSet.has(id)));
           }}
-          items={collapseItems}
-          style={{ background: 'transparent', border: 'none' }}
         />
       )}
 
@@ -685,7 +700,7 @@ export default function NodesPage() {
         onSuccess={(node) => {
           setPresetModalOpen(false);
           setPresetServerId(undefined);
-          qc.invalidateQueries({ queryKey: ['nodes'] });
+          void qc.invalidateQueries({ queryKey: ['nodes'] });
           nodeActions.openDeploy(node);
         }}
         defaultServerId={presetServerId}

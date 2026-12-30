@@ -1,17 +1,19 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, Button, Descriptions, Empty, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { subscriptionsApi } from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
+import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
+import { Alert, Badge, Descriptions, Empty, Skeleton, type AlertVariant } from '@/components/ui/display';
 import { SplitBar, StatusDotLabel } from '@/components/ui/atoms';
 import type { UsageNode, UsageOverview } from '@/types/usage';
 
 const timestamp = (value: string | number | null) =>
   value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚无记录';
 
-const enrollmentLabels: Record<string, { type: 'info' | 'warning' | 'success' | 'error'; message: string }> = {
+const enrollmentLabels: Record<string, { type: AlertVariant; message: string }> = {
   INELIGIBLE: { type: 'warning', message: '此节点尚不符合自动拨测条件' },
   CONFIG_ERROR: { type: 'error', message: '拨测配置异常，暂不能自动纳入' },
   DISABLED: { type: 'warning', message: '全局自动拨测未开启' },
@@ -126,12 +128,12 @@ export default function CfUsageStatus({
         : '需加入同一所有者已开启 CF 自动优选的订阅，并处于 CDN 保护范围内。';
 
   return (
-    <Space orientation="vertical" size={20} style={{ display: 'flex' }}>
+    <div className="flex w-full flex-col gap-5">
       {/* 订阅下发设置 */}
       <div>
-        <Typography.Title level={5} style={{ marginTop: 0 }}>
+        <h3 className="m-0 mb-2.5 text-[14px] font-semibold text-[var(--np-text-primary)]">
           订阅下发设置
-        </Typography.Title>
+        </h3>
         <div className="mb-2 flex flex-col gap-2">
           {subscriptions
             .filter((s) => s.protectedCount > 0)
@@ -165,38 +167,49 @@ export default function CfUsageStatus({
 
       {/* 优选运行状态选择器 */}
       <div>
-        <Typography.Title level={5} style={{ marginTop: 0 }}>
+        <h3 className="m-0 mb-1.5 text-[14px] font-semibold text-[var(--np-text-primary)]">
           优选运行状态
-        </Typography.Title>
-        <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
+        </h3>
+        <p className="m-0 mb-3 text-[13px] leading-relaxed text-[var(--np-text-secondary)]">
           按云测点部署地区维护候选池，自动订阅每地区只取首选 IP，并保留默认 CDN。Clash/Mihomo、Sing-box/HomeProxy 主列表每个托管节点仅一个自动入口，由客户端本地择优。查看本页不触发测速；地区不代表用户所在地、运营商或 CF 实际接入机房。
-        </Typography.Paragraph>
-        <Select
-          aria-label="查看优选状态的节点"
-          value={node.id}
-          onChange={setSelectedId}
-          style={{ width: '100%', maxWidth: 420 }}
-          options={eligible.map((n) => ({ value: n.id, label: n.name }))}
-        />
+        </p>
+        <div className="w-full max-w-[420px]">
+          <Select
+            ariaLabel="查看优选状态的节点"
+            value={node.id}
+            onValueChange={(val) => {
+              if (val) setSelectedId(val);
+            }}
+            options={eligible.map((n) => ({ value: n.id, label: n.name }))}
+          />
+        </div>
       </div>
 
-      {query.isLoading && <Skeleton active paragraph={{ rows: 5 }} />}
+      {query.isLoading && (
+        <div className="flex flex-col gap-2.5 py-2">
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-28 w-full" />
+        </div>
+      )}
       {query.isError && (
         <Alert
-          type="error"
-          showIcon
-          message="优选状态暂时不可用"
+          variant="error"
+          title="优选状态暂时不可用"
           description="不影响现有代理连接；已保留上次查询结果。"
-          action={<Button onClick={() => query.refetch()}>重试</Button>}
+          action={
+            <Button size="sm" onClick={() => query.refetch()}>
+              重试
+            </Button>
+          }
         />
       )}
 
       {data && (
         <>
           <Alert
-            showIcon
-            type={enrollmentLabel?.type ?? (data.paused || !data.enabled ? 'warning' : 'info')}
-            message={
+            variant={enrollmentLabel?.type ?? (data.paused || !data.enabled ? 'warning' : 'info')}
+            title={
               enrollmentLabel?.message ??
               (data.paused
                 ? '此节点自动维护已暂停'
@@ -212,27 +225,26 @@ export default function CfUsageStatus({
           />
 
           <Descriptions
-            size="small"
-            column={1}
+            columns={1}
             items={[
               ...(enrollment
                 ? [
                     {
                       key: 'enrollment',
                       label: '纳入策略',
-                      children: (
-                        <Space wrap>
-                          <Tag>
+                      value: (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="neutral">
                             {enrollment.mode === 'auto'
                               ? '符合条件自动纳入'
                               : enrollment.mode === 'restricted'
                                 ? '限定名单'
                                 : '配置异常'}
-                          </Tag>
+                          </Badge>
                           <span className="text-[13px] text-[var(--np-text-primary)] tabular-nums">
                             {enrollment.probeCount} 个已分配测点 / {enrollment.availableProbeCount} 个可用测点
                           </span>
-                        </Space>
+                        </div>
                       ),
                     },
                   ]
@@ -240,16 +252,16 @@ export default function CfUsageStatus({
               {
                 key: 'transport',
                 label: '接入传输',
-                children:
+                value:
                   data.compatibility === 'XHTTP_CAPABLE_CLIENT' || data.compatibility === 'XHTTP_OPT_IN' ? (
-                    <Space wrap>
-                      <Tag color="cyan">XHTTP + TLS · CDN</Tag>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="info">XHTTP + TLS · CDN</Badge>
                       <span className="text-[13px] text-[var(--np-text-primary)]">
                         {data.compatibility === 'XHTTP_CAPABLE_CLIENT'
                           ? '支持的客户端自动下发，也可显式指定 XHTTP；兼容入口保留 WS'
                           : '此后端仍需显式指定 XHTTP；兼容入口保留 WS'}
                       </span>
-                    </Space>
+                    </div>
                   ) : (
                     `${data.transport ?? 'WS'} + ${data.tls ?? 'TLS'}`
                   ),
@@ -257,9 +269,9 @@ export default function CfUsageStatus({
               {
                 key: 'regions',
                 label: '地区覆盖',
-                children: regions.length ? (
+                value: regions.length ? (
                   <div
-                    className="grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-2"
+                    className="grid w-full grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-2"
                     role="list"
                     aria-label="地区测点覆盖矩阵"
                   >
@@ -296,12 +308,12 @@ export default function CfUsageStatus({
               {
                 key: 'range',
                 label: 'CF 网段最近更新',
-                children: <span className="font-mono text-[12.5px] tabular-nums">{timestamp(data.rangeUpdatedAt)}</span>,
+                value: <span className="font-mono text-[12.5px] tabular-nums">{timestamp(data.rangeUpdatedAt)}</span>,
               },
               {
                 key: 'schedule',
                 label: '探查节奏',
-                children: data.budget?.lowBudget
+                value: data.budget?.lowBudget
                   ? '低预算试点 · 每 8 小时复测两轮'
                   : data.budget?.intervalMinutes
                     ? `每 ${data.budget.intervalMinutes} 分钟（额度、失败退避与任务队列可能延后）`
@@ -310,7 +322,7 @@ export default function CfUsageStatus({
               {
                 key: 'budget',
                 label: '全局月度批次保护',
-                children: (
+                value: (
                   <BudgetGauge
                     used={data.budget?.used ?? null}
                     remaining={data.budget?.remaining ?? null}
@@ -324,17 +336,15 @@ export default function CfUsageStatus({
 
           {data.budget?.remaining === 0 && (
             <Alert
-              type="warning"
-              showIcon
-              message="本月全局批次额度已用尽"
+              variant="warning"
+              title="本月全局批次额度已用尽"
               description="新拨测已暂停，等待下个 UTC 月恢复。已有候选仍受有效期限制，不会回退源站。"
             />
           )}
           {data.budget?.constrained && (
             <Alert
-              type="warning"
-              showIcon
-              message="当前批次额度不足以持续覆盖所有地区"
+              variant="warning"
+              title="当前批次额度不足以持续覆盖所有地区"
               description={`${
                 data.budget.estimatedMonthlyBatchesTotal !== undefined
                   ? `按全部 ${data.budget.eligibleNodeCount} 个符合条件节点持续拨测估算，每 30 天约需 ${data.budget.estimatedMonthlyBatchesTotal} 批`
@@ -344,17 +354,15 @@ export default function CfUsageStatus({
           )}
           {data.budget?.dailyConstrained && (
             <Alert
-              type="warning"
-              showIcon
-              message="每日候选检测额度可能不足"
+              variant="warning"
+              title="每日候选检测额度可能不足"
               description={`按每批最多 8 个 IP 估算，单测点每天最多需要 ${data.budget.estimatedMaxDailyRequestsPerProbe} 次候选检测，当前上限 ${data.budget.dailyRequestLimitPerProbe} 次。达到上限会延后任务，不会自动提高配额。`}
             />
           )}
           {(data.registryError || data.rangeError || data.budget?.error) && (
             <Alert
-              type="error"
-              showIcon
-              message="优选维护存在配置异常"
+              variant="error"
+              title="优选维护存在配置异常"
               description={[
                 data.registryError && '测点登记异常',
                 data.rangeError && 'CF 网段同步异常',
@@ -405,9 +413,8 @@ export default function CfUsageStatus({
                   {profile.error && (
                     <div className="mb-3">
                       <Alert
-                        type="warning"
-                        showIcon
-                        message="测点上次检查未完成；已有记录不代表此刻可用。"
+                        variant="warning"
+                        title="测点上次检查未完成；已有记录不代表此刻可用。"
                       />
                     </div>
                   )}
@@ -475,6 +482,6 @@ export default function CfUsageStatus({
           </span>
         </>
       )}
-    </Space>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert } from 'antd';
+import { Alert } from '@/components/ui/display';
 import { Cpu, MemoryStick, HardDrive } from 'lucide-react';
 import Link from 'next/link';
 import dayjs from '@/lib/dayjs';
@@ -118,10 +118,10 @@ export default function HardwareInfoCard({
   return (
     <AppCard title="硬件与系统" size="small">
       <div className="flex w-full min-w-0 flex-col gap-4">
-        {refreshError && <Alert type="warning" showIcon title="详情刷新失败，当前显示缓存数据" />}
+        {refreshError && <Alert variant="warning" showIcon title="详情刷新失败，当前显示缓存数据" />}
         {!info ? (
           <Alert
-            type="info"
+            variant="info"
             showIcon
             title={
               supported === false
@@ -135,12 +135,14 @@ export default function HardwareInfoCard({
                 {supported === false
                   ? '需要支持硬件采集的 Agent 1.9.0 或更高版本。'
                   : '配置由 Agent 自动采集，不依赖 SSH 凭证。'}{' '}
-                <Link href="/servers">前往服务器列表管理 Agent</Link>
+                <Link href="/servers" className="text-[var(--np-accent)] hover:underline">
+                  前往服务器列表管理 Agent
+                </Link>
               </>
             }
           />
         ) : info.schemaVersion !== 1 ? (
-          <Alert type="warning" showIcon title="当前面板不支持此硬件信息格式，请升级面板" />
+          <Alert variant="warning" showIcon title="当前面板不支持此硬件信息格式，请升级面板" />
         ) : (
           <>
             {/* 采集状态行 */}
@@ -159,7 +161,7 @@ export default function HardwareInfoCard({
 
             {(offline || stale || partial) && (
               <Alert
-                type="warning"
+                variant="warning"
                 showIcon
                 title={
                   offline

@@ -1,14 +1,14 @@
 'use client';
 
-import { useState } from 'react';
-import { Modal, Spin, Typography, Empty, Tag, Space, Button, Collapse } from 'antd';
-import { CheckCircleOutlined, CloseCircleOutlined, ClockCircleOutlined } from '@ant-design/icons';
+import { CheckCircle2, Clock, XCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { operationLogsApi } from '@/lib/api';
 import LogTerminal from '@/components/common/LogTerminal';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Accordion } from '@/components/ui/disclosure';
+import { Badge, Empty, Spinner } from '@/components/ui/display';
 import type { Node, OperationLogEntry } from '@/types/api';
-
-const { Text } = Typography;
 
 interface Props {
   node: Node | null;
@@ -27,8 +27,10 @@ function LogText({ logId }: { logId: string }) {
     queryFn: () => operationLogsApi.getLog(logId).then((r) => r.data),
   });
 
-  if (isLoading) return <Spin size="small" />;
-  if (!data?.log) return <Text type="secondary">暂无日志内容</Text>;
+  if (isLoading) return <Spinner size="sm" />;
+  if (!data?.log) {
+    return <span className="text-[12.5px] text-[var(--np-text-muted)]">暂无日志内容</span>;
+  }
 
   return (
     <LogTerminal
@@ -40,38 +42,6 @@ function LogText({ logId }: { logId: string }) {
   );
 }
 
-function OperationRow({ entry }: { entry: OperationLogEntry }) {
-  const opLabel = entry.operation === 'DEPLOY' ? '部署' : entry.operation === 'UNDEPLOY' ? '删除' : entry.operation;
-  const opColor = entry.operation === 'DEPLOY' ? 'blue' : entry.operation === 'UNDEPLOY' ? 'orange' : 'default';
-  const time = new Date(entry.createdAt).toLocaleString('zh-CN');
-
-  return (
-    <Collapse
-      size="small"
-      items={[
-        {
-          key: entry.id,
-          label: (
-            <Space>
-              {entry.success
-                ? <CheckCircleOutlined style={{ color: '#3fb950' }} />
-                : <CloseCircleOutlined style={{ color: '#f85149' }} />}
-              <Tag color={opColor}>{opLabel}</Tag>
-              <Text style={{ fontSize: 13 }}>{time}</Text>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                <ClockCircleOutlined style={{ marginRight: 4 }} />
-                {formatDuration(entry.durationMs)}
-              </Text>
-              {!entry.success && <Tag color="error">失败</Tag>}
-            </Space>
-          ),
-          children: <LogText logId={entry.id} />,
-        },
-      ]}
-    />
-  );
-}
-
 export default function DeployLogModal({ node, onClose }: Props) {
   const { data: entries, isLoading } = useQuery({
     queryKey: ['operation-logs', 'node', node?.id],
@@ -79,29 +49,66 @@ export default function DeployLogModal({ node, onClose }: Props) {
     enabled: !!node,
   });
 
+  const items = (entries ?? []).map((entry: OperationLogEntry) => {
+    const opLabel =
+      entry.operation === 'DEPLOY'
+        ? '部署'
+        : entry.operation === 'UNDEPLOY'
+          ? '删除'
+          : entry.operation;
+    const opVariant =
+      entry.operation === 'DEPLOY'
+        ? 'info'
+        : entry.operation === 'UNDEPLOY'
+          ? 'warning'
+          : 'neutral';
+    const time = new Date(entry.createdAt).toLocaleString('zh-CN');
+
+    return {
+      key: entry.id,
+      label: (
+        <div className="flex flex-wrap items-center gap-2">
+          {entry.success ? (
+            <CheckCircle2
+              className="size-3.5 shrink-0 text-[var(--np-status-online)]"
+              aria-hidden="true"
+            />
+          ) : (
+            <XCircle
+              className="size-3.5 shrink-0 text-[var(--np-status-error)]"
+              aria-hidden="true"
+            />
+          )}
+          <Badge variant={opVariant}>{opLabel}</Badge>
+          <span className="text-[13px] text-[var(--np-text-primary)] tabular-nums">{time}</span>
+          <span className="inline-flex items-center gap-1 font-mono text-[12px] text-[var(--np-text-muted)] tabular-nums">
+            <Clock className="size-3" aria-hidden="true" />
+            {formatDuration(entry.durationMs)}
+          </span>
+          {!entry.success && <Badge variant="error">失败</Badge>}
+        </div>
+      ),
+      children: <LogText logId={entry.id} />,
+    };
+  });
+
   return (
-    <Modal
+    <Dialog
       open={!!node}
-      destroyOnHidden
       title={`操作日志 — ${node?.name ?? ''}`}
-      onCancel={onClose}
-      footer={<Button onClick={onClose}>关闭</Button>}
+      onClose={onClose}
       width={760}
-      style={{ maxWidth: '95vw' }}
+      footer={<Button onClick={onClose}>关闭</Button>}
     >
-      {isLoading && <Spin style={{ display: 'block', margin: '32px auto' }} />}
-
-      {!isLoading && (!entries || entries.length === 0) && (
-        <Empty description="暂无操作日志" />
+      {isLoading && (
+        <div className="flex justify-center py-8">
+          <Spinner />
+        </div>
       )}
 
-      {!isLoading && entries && entries.length > 0 && (
-        <Space direction="vertical" style={{ width: '100%' }} size="small">
-          {entries.map((entry) => (
-            <OperationRow key={entry.id} entry={entry} />
-          ))}
-        </Space>
-      )}
-    </Modal>
+      {!isLoading && items.length === 0 && <Empty description="暂无操作日志" />}
+
+      {!isLoading && items.length > 0 && <Accordion items={items} multiple />}
+    </Dialog>
   );
 }

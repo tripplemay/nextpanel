@@ -1,19 +1,25 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, App, Button, Collapse, Modal, Form, Input, Select, Space, Radio, Segmented, Tooltip } from 'antd';
-import { RadioGroup } from '@base-ui/react/radio-group';
+import { RadioGroup as BaseRadioGroup } from '@base-ui/react/radio-group';
 import { Radio as BaseRadio } from '@base-ui/react/radio';
 import { RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { buildSuggestedNodeName } from '@nextpannel/shared';
+import type { AxiosError } from 'axios';
 import { nodesApi, serversApi } from '@/lib/api';
 import StatusTag from '@/components/common/StatusTag';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Field } from '@/components/ui/field';
+import { Input, PasswordInput } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Tooltip } from '@/components/ui/overlays';
+import { Accordion, RadioGroup, Segmented } from '@/components/ui/disclosure';
+import { Alert } from '@/components/ui/display';
 import { cn } from '@/lib/utils';
 import type { CreateChainNodeDto, CreateNodeFromPresetDto, Node, NodePreset, Server } from '@/types/api';
-import type { AxiosError } from 'axios';
-
-const { Option } = Select;
 
 type DeployMode = 'direct' | 'chain';
 type ChainExitType = 'MANAGED_SERVER' | 'SOCKS5';
@@ -24,7 +30,6 @@ function accessStatus(mode: string | undefined) {
   return 'ACCESS_UNCONFIRMED';
 }
 
-/** 静态协议参考评分（1–4 格），仅供对比，非实测值 */
 function presetMetrics(preset: NodePreset): { stealth: number; antiBlock: number; latency: number; compat: number } {
   if (preset.accessMode === 'CDN') {
     const isH3 = preset.value.includes('H3');
@@ -63,7 +68,6 @@ function MeterRow({ label, score }: { label: string; score: number }) {
   );
 }
 
-/** 内联 SVG 迷你流量路径图 */
 function MiniTrafficPath({
   accessMode,
   deployMode,
@@ -90,12 +94,7 @@ function MiniTrafficPath({
   const gap = nodes.length > 1 ? (width - 16 - boxW * nodes.length) / (nodes.length - 1) : 0;
 
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      className="h-auto w-full select-none"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full select-none" fill="none" aria-hidden="true">
       {nodes.map((node, i) => {
         const x = 8 + i * (boxW + gap);
         const nextX = x + boxW + gap;
@@ -154,7 +153,7 @@ interface PresetCardGroupProps {
 function PresetCardGroup({ presets, value, onChange }: PresetCardGroupProps) {
   return (
     <div>
-      <RadioGroup
+      <BaseRadioGroup
         aria-label="协议预设"
         value={value ?? ''}
         onValueChange={(next) => {
@@ -216,7 +215,7 @@ function PresetCardGroup({ presets, value, onChange }: PresetCardGroupProps) {
             </BaseRadio.Root>
           );
         })}
-      </RadioGroup>
+      </BaseRadioGroup>
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--np-text-muted)]">
         <span>静态协议参考，非实测值</span>
         <span>使用 CF 域名或 TLS 证书，不代表流量经过 CDN。</span>
@@ -239,6 +238,15 @@ interface Props {
   lockEntryServerId?: boolean;
 }
 
+interface FormErrors {
+  serverId?: string;
+  entryServerId?: string;
+  exitServerId?: string;
+  socksUri?: string;
+  preset?: string;
+  name?: string;
+}
+
 export default function NodePresetModal({
   open,
   title = '新增节点',
@@ -252,19 +260,21 @@ export default function NodePresetModal({
   lockServerId = false,
   lockEntryServerId = false,
 }: Props) {
-  const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const [form] = Form.useForm();
-  const selectedPreset = Form.useWatch('preset', form) as string | undefined;
-  const xhttpMode = Form.useWatch('xhttpMode', form) as string | undefined;
-  const watchedEntryServerId = Form.useWatch('entryServerId', form) as string | undefined;
-  const watchedExitServerId = Form.useWatch('exitServerId', form) as string | undefined;
-  const watchedSocksUri = Form.useWatch('socksUri', form) as string | undefined;
-  const isXhttpCdn = !!selectedPreset && ['VLESS_XHTTP_TLS', 'VLESS_XHTTP_H3_TLS'].includes(selectedPreset);
+
   const [deployMode, setDeployMode] = useState<DeployMode>('direct');
   const [chainExitType, setChainExitType] = useState<ChainExitType>('MANAGED_SERVER');
   const [serverId, setServerId] = useState<string | undefined>(undefined);
+  const [entryServerId, setEntryServerId] = useState<string | undefined>(undefined);
+  const [exitServerId, setExitServerId] = useState<string | undefined>(undefined);
+  const [socksUri, setSocksUri] = useState('');
+  const [selectedPreset, setSelectedPreset] = useState<string | undefined>(undefined);
+  const [xhttpMode, setXhttpMode] = useState<'packet-up' | 'stream-up'>('packet-up');
+  const [name, setName] = useState('');
   const [isNameEdited, setIsNameEdited] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>({});
+
+  const isXhttpCdn = !!selectedPreset && ['VLESS_XHTTP_TLS', 'VLESS_XHTTP_H3_TLS'].includes(selectedPreset);
 
   const { data: presets } = useQuery({
     queryKey: ['node-presets'],
@@ -287,7 +297,7 @@ export default function NodePresetModal({
     enabled: open,
   });
 
-  const effectiveServerId = deployMode === 'direct' ? serverId : (watchedEntryServerId ?? serverId);
+  const effectiveServerId = deployMode === 'direct' ? serverId : entryServerId;
 
   const { data: allNodes } = useQuery({
     queryKey: ['nodes'],
@@ -302,9 +312,9 @@ export default function NodePresetModal({
   );
   const selectedExitServer = useMemo(
     () => (deployMode === 'chain' && chainExitType === 'MANAGED_SERVER'
-      ? servers?.find((s) => s.id === watchedExitServerId)
+      ? servers?.find((s) => s.id === exitServerId)
       : undefined),
-    [servers, deployMode, chainExitType, watchedExitServerId],
+    [servers, deployMode, chainExitType, exitServerId],
   );
 
   const computeSuggestedName = useCallback(() => {
@@ -314,77 +324,76 @@ export default function NodePresetModal({
       deployMode,
       exitType: deployMode === 'chain' ? chainExitType : null,
       exitServer: selectedExitServer,
-      socksUri: deployMode === 'chain' && chainExitType === 'SOCKS5' ? watchedSocksUri : undefined,
+      socksUri: deployMode === 'chain' && chainExitType === 'SOCKS5' ? socksUri : undefined,
       preset: selectedPreset,
       existingNames: allNodes?.map((node) => node.name) ?? [],
     });
-  }, [selectedServer, deployMode, chainExitType, selectedExitServer, watchedSocksUri, selectedPreset, allNodes]);
+  }, [selectedServer, deployMode, chainExitType, selectedExitServer, socksUri, selectedPreset, allNodes]);
 
   useEffect(() => {
     if (!open || isNameEdited || !selectedServer || allNodes === undefined) return;
     const suggested = computeSuggestedName();
-    if (suggested) form.setFieldsValue({ name: suggested });
-  }, [open, isNameEdited, selectedServer, allNodes, computeSuggestedName, form]);
+    if (suggested) setName(suggested);
+  }, [open, isNameEdited, selectedServer, allNodes, computeSuggestedName]);
 
   const handleRegenerateName = useCallback(() => {
     const suggested = computeSuggestedName();
     if (!suggested) return;
     setIsNameEdited(false);
-    form.setFieldsValue({ name: suggested });
-  }, [computeSuggestedName, form]);
+    setName(suggested);
+    setErrors((prev) => ({ ...prev, name: undefined }));
+  }, [computeSuggestedName]);
 
   useEffect(() => {
     if (open) {
-      form.resetFields();
+      setErrors({});
       setIsNameEdited(false);
       setDeployMode(defaultDeployMode);
       setChainExitType('MANAGED_SERVER');
+      setSelectedPreset(undefined);
+      setXhttpMode('packet-up');
+      setSocksUri('');
+      setName('');
       const safeDefaultServerId = typeof defaultServerId === 'string' ? defaultServerId : undefined;
       const safeDefaultEntryServerId = typeof defaultEntryServerId === 'string' ? defaultEntryServerId : undefined;
       const safeDefaultExitServerId = typeof defaultExitServerId === 'string' ? defaultExitServerId : undefined;
-
       if (defaultDeployMode === 'chain') {
-        form.setFieldsValue({
-          entryServerId: safeDefaultEntryServerId,
-          exitServerId: safeDefaultExitServerId,
-        });
-        setServerId(safeDefaultEntryServerId);
-      } else if (safeDefaultServerId) {
-        form.setFieldsValue({
-          serverId: safeDefaultServerId,
-        });
-        setServerId(safeDefaultServerId);
-      } else {
         setServerId(undefined);
+        setEntryServerId(safeDefaultEntryServerId);
+        setExitServerId(safeDefaultExitServerId);
+      } else {
+        setServerId(safeDefaultServerId);
+        setEntryServerId(undefined);
+        setExitServerId(undefined);
       }
     }
-  }, [open, form, defaultDeployMode, defaultServerId, defaultEntryServerId, defaultExitServerId]);
+  }, [open, defaultDeployMode, defaultServerId, defaultEntryServerId, defaultExitServerId]);
+
+  const handlePresetChange = (val: string) => {
+    setSelectedPreset(val);
+    if (val !== 'VLESS_XHTTP_TLS') setXhttpMode('packet-up');
+    setErrors((prev) => ({ ...prev, preset: undefined }));
+  };
 
   const directMutation = useMutation({
-    mutationFn: (values: CreateNodeFromPresetDto) =>
-      nodesApi.createFromPreset(values),
-    onSuccess: (res) => {
-      onSuccess(res.data);
-    },
+    mutationFn: (values: CreateNodeFromPresetDto) => nodesApi.createFromPreset(values),
+    onSuccess: (res) => onSuccess(res.data),
     onError: (err) => {
       const axiosErr = err as AxiosError<{ message: string | string[] }>;
       const msgs = axiosErr.response?.data?.message;
       const text = Array.isArray(msgs) ? msgs[0] : typeof msgs === 'string' ? msgs : '创建失败';
-      message.error(text);
+      toast.error(text);
     },
   });
 
   const chainMutation = useMutation({
-    mutationFn: (values: CreateChainNodeDto) =>
-      nodesApi.createChainNode(values),
-    onSuccess: (res) => {
-      onSuccess(res.data);
-    },
+    mutationFn: (values: CreateChainNodeDto) => nodesApi.createChainNode(values),
+    onSuccess: (res) => onSuccess(res.data),
     onError: (err) => {
       const axiosErr = err as AxiosError<{ message: string | string[] }>;
       const msgs = axiosErr.response?.data?.message;
       const text = Array.isArray(msgs) ? msgs[0] : typeof msgs === 'string' ? msgs : '创建失败';
-      message.error(text);
+      toast.error(text);
     },
   });
 
@@ -393,147 +402,204 @@ export default function NodePresetModal({
     if (directMutation.isError || chainMutation.isError) void queryClient.invalidateQueries({ queryKey: ['nodes'] });
   }, [directMutation.isError, chainMutation.isError, queryClient]);
 
-  function handleFinish(values: Record<string, unknown>) {
-    const mode = values.preset === 'VLESS_XHTTP_TLS'
-      ? { xhttpMode: (values.xhttpMode ?? 'packet-up') as 'packet-up' | 'stream-up' } : {};
+  const handleSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const nextErrors: FormErrors = {};
+    if (deployMode === 'direct') {
+      if (!serverId) nextErrors.serverId = '请选择服务器';
+    } else {
+      if (!entryServerId) nextErrors.entryServerId = '请选择入口服务器';
+      if (chainExitType === 'MANAGED_SERVER') {
+        if (!exitServerId) nextErrors.exitServerId = '请选择出口服务器';
+      } else if (!socksUri.trim()) {
+        nextErrors.socksUri = '请输入 SOCKS5 地址';
+      }
+    }
+    if (!selectedPreset) nextErrors.preset = '请选择协议预设';
+    if (!name.trim()) nextErrors.name = '请输入节点名称';
+    else if (name.trim().length > 128) nextErrors.name = '节点名称不能超过 128 个字符';
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    const modePayload = selectedPreset === 'VLESS_XHTTP_TLS' ? { xhttpMode } : {};
     if (deployMode === 'chain') {
-      const { entryServerId, exitServerId, socksUri, preset: chosenPreset, name } = values as {
-        entryServerId: string; exitServerId?: string; socksUri?: string; preset: string; name: string;
-      };
       if (chainExitType === 'MANAGED_SERVER' && entryServerId === exitServerId) {
-        message.error('入口和出口不能是同一台服务器');
+        toast.error('入口和出口不能是同一台服务器');
         return;
       }
       chainMutation.mutate({
-        entryServerId,
+        entryServerId: entryServerId!,
         exitType: chainExitType,
-        preset: chosenPreset,
-        name,
-        ...mode,
-        ...(chainExitType === 'MANAGED_SERVER' ? { exitServerId } : { socksUri }),
+        preset: selectedPreset!,
+        name: name.trim(),
+        ...modePayload,
+        ...(chainExitType === 'MANAGED_SERVER' ? { exitServerId } : { socksUri: socksUri.trim() }),
       });
     } else {
-      directMutation.mutate({ serverId: String(values.serverId), preset: String(values.preset), name: String(values.name), ...mode });
+      directMutation.mutate({
+        serverId: serverId!,
+        preset: selectedPreset!,
+        name: name.trim(),
+        ...modePayload,
+      });
     }
-  }
+  };
+
+  const serverOptions = (servers ?? []).map((s) => ({ value: s.id, label: s.name }));
+  const exitServerOptions = (servers ?? [])
+    .filter((s) => s.id !== effectiveServerId)
+    .map((s) => ({ value: s.id, label: s.name }));
 
   return (
-    <Modal
+    <Dialog
       open={open}
       title={title}
-      onCancel={onClose}
-      onOk={() => form.submit()}
-      confirmLoading={isPending}
+      onClose={onClose}
       width={620}
-      style={{ maxWidth: '95vw' }}
+      footer={
+        <>
+          <Button variant="outline" disabled={isPending} onClick={onClose}>
+            取消
+          </Button>
+          <Button variant="primary" loading={isPending} onClick={() => handleSubmit()}>
+            确定
+          </Button>
+        </>
+      }
     >
-      <Form
-        form={form}
-        layout="vertical"
-        onFinish={handleFinish}
-        onValuesChange={(changed) => {
-          if ('serverId' in changed) setServerId(changed.serverId as string | undefined);
-          if ('entryServerId' in changed) setServerId(changed.entryServerId as string | undefined);
-        }}
-      >
-        <Form.Item label="部署模式" extra="单机 / 链式决定服务器拓扑；是否经过 CDN 由协议预设决定。">
-          <Radio.Group
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+        <Field label="部署模式" description="单机 / 链式决定服务器拓扑；是否经过 CDN 由协议预设决定。">
+          <RadioGroup
+            ariaLabel="部署模式"
             value={deployMode}
-            disabled={lockDeployMode}
-            onChange={(e) => {
-              setDeployMode(e.target.value as DeployMode);
+            onValueChange={(next) => {
+              if (lockDeployMode) return;
+              setDeployMode(next as DeployMode);
               setIsNameEdited(false);
-              form.resetFields(['serverId', 'entryServerId', 'exitServerId', 'socksUri', 'name']);
-              setChainExitType('MANAGED_SERVER');
               setServerId(undefined);
+              setEntryServerId(undefined);
+              setExitServerId(undefined);
+              setSocksUri('');
+              setName('');
+              setChainExitType('MANAGED_SERVER');
+              setErrors({});
             }}
-            optionType="button"
-            buttonStyle="solid"
             options={[
-              { label: '单机', value: 'direct' },
-              { label: '链式', value: 'chain' },
+              { label: '单机', value: 'direct', disabled: lockDeployMode },
+              { label: '链式', value: 'chain', disabled: lockDeployMode },
             ]}
           />
-        </Form.Item>
+        </Field>
 
         {deployMode === 'direct' ? (
-          <Form.Item name="serverId" label="服务器" rules={[{ required: true, message: '请选择服务器' }]}>
-            <Select placeholder="选择服务器" disabled={lockServerId}>
-              {servers?.map((s) => <Option key={s.id} value={s.id}>{s.name}</Option>)}
-            </Select>
-          </Form.Item>
+          <Field label="服务器" htmlFor="preset-server-id" required error={errors.serverId}>
+            <Select
+              id="preset-server-id"
+              ariaLabel="服务器"
+              placeholder="选择服务器"
+              value={serverId}
+              disabled={lockServerId}
+              options={serverOptions}
+              onValueChange={(val) => {
+                setServerId(val);
+                setErrors((prev) => ({ ...prev, serverId: undefined }));
+              }}
+            />
+          </Field>
         ) : (
           <>
-            <Form.Item
-              name="entryServerId"
+            <Field
               label="入口服务器"
-              rules={[{ required: true, message: '请选择入口服务器' }]}
-              extra="客户端经所选接入方式连接此服务器"
+              htmlFor="preset-entry-server-id"
+              required
+              description="客户端经所选接入方式连接此服务器"
+              error={errors.entryServerId}
             >
-              <Select placeholder="选择入口服务器" disabled={lockEntryServerId}>
-                {servers?.map((s) => <Option key={s.id} value={s.id}>{s.name}</Option>)}
-              </Select>
-            </Form.Item>
-            <Form.Item label="出口类型">
+              <Select
+                id="preset-entry-server-id"
+                ariaLabel="入口服务器"
+                placeholder="选择入口服务器"
+                value={entryServerId}
+                disabled={lockEntryServerId}
+                options={serverOptions}
+                onValueChange={(val) => {
+                  setEntryServerId(val);
+                  setErrors((prev) => ({ ...prev, entryServerId: undefined }));
+                }}
+              />
+            </Field>
+
+            <Field label="出口类型">
               <Segmented
-                block
+                ariaLabel="出口类型"
                 value={chainExitType}
-                onChange={(value) => {
-                  setChainExitType(value as ChainExitType);
-                  form.resetFields(['exitServerId', 'socksUri']);
+                onValueChange={(val) => {
+                  setChainExitType(val as ChainExitType);
+                  setExitServerId(undefined);
+                  setSocksUri('');
+                  setErrors((prev) => ({ ...prev, exitServerId: undefined, socksUri: undefined }));
                 }}
                 options={[
                   { label: '托管服务器', value: 'MANAGED_SERVER' },
                   { label: 'SOCKS5 地址', value: 'SOCKS5' },
                 ]}
               />
-            </Form.Item>
+            </Field>
+
             {chainExitType === 'MANAGED_SERVER' ? (
-              <Form.Item
-                name="exitServerId"
+              <Field
                 label="出口服务器"
-                rules={[{ required: true, message: '请选择出口服务器' }]}
-                extra="流量从此服务器出站"
+                htmlFor="preset-exit-server-id"
+                required
+                description="流量从此服务器出站"
+                error={errors.exitServerId}
               >
-                <Select placeholder="选择出口服务器">
-                  {servers
-                    ?.filter((s) => s.id !== effectiveServerId)
-                    .map((s) => <Option key={s.id} value={s.id}>{s.name}</Option>)}
-                </Select>
-              </Form.Item>
+                <Select
+                  id="preset-exit-server-id"
+                  ariaLabel="出口服务器"
+                  placeholder="选择出口服务器"
+                  value={exitServerId}
+                  options={exitServerOptions}
+                  onValueChange={(val) => {
+                    setExitServerId(val);
+                    setErrors((prev) => ({ ...prev, exitServerId: undefined }));
+                  }}
+                />
+              </Field>
             ) : (
-              <Form.Item name="socksUri" label="SOCKS5 地址" rules={[{ required: true, message: '请输入 SOCKS5 地址' }]}>
-                <Input.Password
+              <Field label="SOCKS5 地址" htmlFor="preset-socks-uri" required error={errors.socksUri}>
+                <PasswordInput
+                  id="preset-socks-uri"
                   placeholder="socks://BASE64(username:password)@host:port#name"
                   autoComplete="off"
+                  value={socksUri}
+                  onChange={(e) => {
+                    setSocksUri(e.target.value);
+                    setErrors((prev) => ({ ...prev, socksUri: undefined }));
+                  }}
                 />
-              </Form.Item>
+              </Field>
             )}
           </>
         )}
 
-        <Form.Item
-          name="preset"
-          label="协议预设"
-          rules={[{ required: true, message: '请选择协议预设' }]}
-        >
-          <PresetCardGroup presets={presets ?? []} />
-        </Form.Item>
+        <Field label="协议预设" required error={errors.preset}>
+          <PresetCardGroup presets={presets ?? []} value={selectedPreset} onChange={handlePresetChange} />
+        </Field>
 
         {selectedPreset && (
-          <div role="status" aria-live="polite" aria-label="预期接入方式" className="mb-4">
+          <div role="status" aria-live="polite" aria-label="预期接入方式">
             {accessMode === 'DIRECT' || accessMode === 'CDN' ? (
               <Alert
-                type={accessMode === 'CDN' ? 'info' : 'warning'}
-                showIcon
-                message={
-                  <Space size={6} wrap>
+                variant={accessMode === 'CDN' ? 'info' : 'warning'}
+                title={
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span>预期接入方式</span>
                     <StatusTag status={accessStatus(accessMode)} />
-                  </Space>
+                  </div>
                 }
                 description={
-                  <Space orientation="vertical" size={8} style={{ width: '100%' }}>
+                  <div className="mt-1 flex flex-col gap-2">
                     <MiniTrafficPath
                       accessMode={accessMode}
                       deployMode={deployMode}
@@ -547,25 +613,26 @@ export default function NodePresetModal({
                         <div>保护范围仅为此入口。源站 IP 是否隐藏，还取决于同一 IP 上是否存在直连节点或 DNS-only 记录。</div>
                       </>
                     ) : (
-                      <div>不提供 CDN 保护，{ingressTarget}公网 IP 对客户端可见。需要 CDN 保护时，请选择 VLESS + WS / XHTTP + TLS 预设。</div>
+                      <div>
+                        不提供 CDN 保护，{ingressTarget}公网 IP 对客户端可见。需要 CDN 保护时，请选择 VLESS + WS / XHTTP + TLS 预设。
+                      </div>
                     )}
-                  </Space>
+                  </div>
                 }
               />
             ) : (
               <Alert
-                type="warning"
-                showIcon
-                message="接入方式待确认"
+                variant="warning"
+                title="接入方式待确认"
                 description={
-                  <Space orientation="vertical" size={6} style={{ width: '100%' }}>
+                  <div className="mt-1 flex flex-col gap-1.5">
                     <MiniTrafficPath
                       accessMode={undefined}
                       deployMode={deployMode}
                       ingressTarget={ingressTarget}
                     />
                     <div>未收到此预设的接入方式信息，请刷新页面或联系管理员确认；不要将 CF 域名视为 CDN 保护。</div>
-                  </Space>
+                  </div>
                 }
               />
             )}
@@ -573,44 +640,43 @@ export default function NodePresetModal({
         )}
 
         {selectedPreset === 'VLESS_XHTTP_TLS' && (
-          <Form.Item
-            name="xhttpMode"
+          <Field
             label="XHTTP 上传模式"
-            initialValue="packet-up"
-            preserve={false}
-            extra="HTTP/2；不修改已有节点。stream-up 需在 Cloudflare → 网络中开启 gRPC；API 无法读取该开关，部署时验证真实 CDN 链路，不自动修改区域设置。"
+            htmlFor="preset-xhttp-mode"
+            description="HTTP/2；不修改已有节点。stream-up 需在 Cloudflare → 网络中开启 gRPC；API 无法读取该开关，部署时验证真实 CDN 链路，不自动修改区域设置。"
           >
             <Select
+              id="preset-xhttp-mode"
+              ariaLabel="XHTTP 上传模式"
+              value={xhttpMode}
+              onValueChange={(val) => setXhttpMode((val ?? 'packet-up') as 'packet-up' | 'stream-up')}
               options={[
                 { value: 'packet-up', label: 'packet-up · 兼容默认' },
                 { value: 'stream-up', label: 'stream-up · 持续流式上传' },
               ]}
             />
-          </Form.Item>
+          </Field>
         )}
+
         {isXhttpCdn && (selectedPreset === 'VLESS_XHTTP_H3_TLS' || xhttpMode === 'stream-up') && (
           <Alert
-            type="warning"
-            showIcon
-            style={{ marginBottom: 16 }}
-            message={selectedPreset === 'VLESS_XHTTP_H3_TLS' ? 'HTTP/3 · packet-up' : 'HTTP/2 · stream-up'}
+            variant="warning"
+            title={selectedPreset === 'VLESS_XHTTP_H3_TLS' ? 'HTTP/3 · packet-up' : 'HTTP/2 · stream-up'}
             description={selectedPreset === 'VLESS_XHTTP_H3_TLS'
               ? '需开启 CF HTTP/3、客户端支持 XHTTP/H3 且网络允许 UDP/443。仅客户端到 CDN 使用 H3，回源仍为 TLS/H2，不开放源站 UDP。不自动降级；建议保留 H2 / WS 节点。'
               : '需开启 CF gRPC，并允许对应路径通过 WAF。适合持续上传，但不保证比 packet-up 更快；应先对照拨测。'}
           />
         )}
+
         {isXhttpCdn && (
-          <Collapse
-            size="small"
-            style={{ marginBottom: 16 }}
+          <Accordion
             items={[{
               key: 'xhttp-requirements',
               label: 'XHTTP 部署与客户端要求 · 不替换网站或 WS',
               children: (
                 <Alert
-                  type="warning"
-                  showIcon
-                  message="独立 CDN 试点，不替换 WS"
+                  variant="warning"
+                  title="独立 CDN 试点，不替换 WS"
                   description="自动检测端口；443 被网站或 WS 占用时，保留原服务，使用空闲回源端口，客户端仍连接 Cloudflare 443。映射回源需有效 CF 域名、Origin Rules 权限、Full (strict) TLS 及 nftables；新模式预检还需 Zone Settings Read 权限。使用新版 Mihomo / OpenClash 或支持该模式的 Shadowrocket，订阅启用 XHTTP 导出；不支持 XHTTP 的客户端继续使用 WS。两地探针也需发布支持对应模式的版本后才能产生优选结果。"
                 />
               ),
@@ -618,34 +684,39 @@ export default function NodePresetModal({
           />
         )}
 
-        <Form.Item
-          name="name"
+        <Field
           label="节点名称"
-          extra="根据地区与协议自动生成，可随时修改"
-          rules={[
-            { required: true, message: '请输入节点名称' },
-            { max: 128, message: '节点名称不能超过 128 个字符' },
-          ]}
+          htmlFor="preset-node-name"
+          required
+          description="根据地区与协议自动生成，可随时修改"
+          error={errors.name}
         >
           <Input
+            id="preset-node-name"
             placeholder="选择服务器与协议后自动生成"
             maxLength={128}
-            onChange={() => setIsNameEdited(true)}
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              setIsNameEdited(true);
+              setErrors((prev) => ({ ...prev, name: undefined }));
+            }}
             suffix={
               <Tooltip title="按当前地区与协议生成名称">
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<RefreshCw className="size-3.5" strokeWidth={1.75} />}
+                <button
+                  type="button"
                   aria-label="按规则重新生成节点名称"
                   disabled={!selectedServer}
                   onClick={handleRegenerateName}
-                />
+                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] text-[var(--np-text-muted)] transition-colors hover:bg-[var(--np-bg-surface-2)] hover:text-[var(--np-text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                </button>
               </Tooltip>
             }
           />
-        </Form.Item>
-      </Form>
-    </Modal>
+        </Field>
+      </form>
+    </Dialog>
   );
 }

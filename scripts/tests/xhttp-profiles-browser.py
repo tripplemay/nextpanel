@@ -78,8 +78,8 @@ with sync_playwright() as p:
                 expect(radio).to_be_checked()
                 return
             page.get_by_label(label, exact=True).click()
-            page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter(has_text=text).click()
-            expect(page.locator('.ant-select-dropdown:visible')).to_have_count(0)
+            page.get_by_role('option').filter(has_text=text).click()
+            expect(page.get_by_role('listbox')).to_have_count(0)
 
         def create(chain=False):
             load()
@@ -100,7 +100,7 @@ with sync_playwright() as p:
             expect(dialog).to_contain_text('需开启 CF gRPC')
             expect(dialog).to_contain_text('API 无法读取该开关')
             dialog.get_by_label('节点名称', exact=True).fill('fixture-stream')
-            dialog.get_by_role('button', name='确 定').click()
+            dialog.get_by_role('button', name=re.compile(r'^确\s*定$')).click()
             expect(page.get_by_text('Fixture request captured', exact=True)).to_be_visible()
             assert writes[-1][1]['xhttpMode'] == 'stream-up'
             assert writes[-1][0] == ('/api/nodes/chain' if chain else '/api/nodes/preset')
@@ -108,12 +108,12 @@ with sync_playwright() as p:
                 choose('协议预设', 'VLESS + XHTTP + HTTP/3 + TLS')
                 expect(dialog.get_by_label('XHTTP 上传模式', exact=True)).to_have_count(0)
                 expect(dialog).to_contain_text('不开放源站 UDP')
-                dialog.get_by_role('button', name='确 定').click()
+                dialog.get_by_role('button', name=re.compile(r'^确\s*定$')).click()
                 expect(page.get_by_text('Fixture request captured', exact=True).last).to_be_visible()
                 page.wait_for_load_state('networkidle')
                 assert writes[-1][1]['preset'] == 'VLESS_XHTTP_H3_TLS'
                 assert 'xhttpMode' not in writes[-1][1], 'stale hidden H2 mode leaked into H3 request'
-            dialog.get_by_role('button', name='Close', exact=True).click()
+            dialog.get_by_role('button', name='关闭', exact=True).click()
 
         def edit():
             load()
@@ -130,12 +130,12 @@ with sync_playwright() as p:
         expect(dialog).to_contain_text('API 无法读取该开关')
         expect(dialog).to_contain_text('部署时验证真实 CDN 链路，失败回滚')
         expect(dialog.get_by_label('UUID', exact=True)).to_have_count(0)
-        dialog.get_by_role('button', name='确 定').click()
+        dialog.get_by_role('button', name=re.compile(r'^确\s*定$')).click()
         expect(dialog).to_be_hidden()
         assert writes[-1] == ('/api/nodes/pilot', {'name': 'CDN pilot', 'enabled': True, 'xhttpMode': 'stream-up'})
         dialog = edit()
         expect(dialog.get_by_text('stream-up · 持续流式上传', exact=True)).to_be_visible()
-        dialog.get_by_role('button', name='Close', exact=True).click()
+        dialog.get_by_role('button', name='关闭', exact=True).click()
         state.update(h3=True, mode='packet-up')
         dialog = edit()
         expect(dialog).to_contain_text('HTTP/3 · CDN 接入')
@@ -147,10 +147,10 @@ with sync_playwright() as p:
         output = root / 'out/ci'
         output.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(output / f'xhttp-profile-edit-{width}-{theme}.png'), full_page=True, animations='disabled')
-        dialog.get_by_role('button', name='Close', exact=True).click()
+        dialog.get_by_role('button', name='关闭', exact=True).click()
         state['credential_error'] = True
         dialog = edit()
-        expect(dialog.get_by_role('button', name='确 定')).to_be_disabled()
+        expect(dialog.get_by_role('button', name=re.compile(r'^确\s*定$'))).to_be_disabled()
         assert not errors, errors
         context.close()
         print(f'PASS direct/chain create, hidden-mode isolation, transactional edit payload, H3/read-error guard: {width}px {theme}')

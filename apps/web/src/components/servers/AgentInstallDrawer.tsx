@@ -1,18 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Drawer, Button, Space, Badge, Typography, Alert } from 'antd';
-import {
-  CheckCircleFilled,
-  CloseCircleFilled,
-  ReloadOutlined,
-} from '@ant-design/icons';
+import { RefreshCw } from 'lucide-react';
 import { useDeployStream } from '@/hooks/useDeployStream';
 import CopyButton from '@/components/common/CopyButton';
 import LogTerminal from '@/components/common/LogTerminal';
-import { useIsMobile } from '@/hooks/useIsMobile';
-
-const { Text } = Typography;
+import { Button } from '@/components/ui/button';
+import { Drawer } from '@/components/ui/dialog';
+import { Alert } from '@/components/ui/display';
+import { StatusDotLabel } from '@/components/ui/atoms';
 
 interface Props {
   open: boolean;
@@ -28,7 +24,6 @@ export default function AgentInstallDrawer({
   onClose,
 }: Props) {
   const { logLines, deployStatus, startStream, reset, abort } = useDeployStream();
-  const { isMobile } = useIsMobile();
   const [manualCmd, setManualCmd] = useState('');
 
   const start = () => {
@@ -48,79 +43,74 @@ export default function AgentInstallDrawer({
       start();
     }
     return abort;
-
   }, [open, serverId]);
 
   const drawerTitle = (
-    <Space>
+    <div className="flex flex-wrap items-center gap-2">
       <span>安装 Agent — {serverName}</span>
-      {deployStatus === 'running' && <Badge status="processing" text="安装中" />}
-      {deployStatus === 'success' && (
-        <Text type="success"><CheckCircleFilled /> 安装成功</Text>
+      {deployStatus === 'running' && <StatusDotLabel tone="info" label="安装中" pulse pill />}
+      {deployStatus === 'success' && <StatusDotLabel tone="online" label="安装成功" pill />}
+      {deployStatus === 'failed' && <StatusDotLabel tone="error" label="安装失败" pill />}
+      {deployStatus === 'interrupted' && (
+        <StatusDotLabel tone="warn" label="连接中断，结果未知" pill />
       )}
-      {deployStatus === 'failed' && (
-        <Text type="danger"><CloseCircleFilled /> 安装失败</Text>
+      {deployStatus === 'cancelled' && (
+        <StatusDotLabel tone="idle" label="已停止接收日志" pill />
       )}
-      {deployStatus === 'interrupted' && <Badge status="warning" text="连接中断，结果未知" />}
-      {deployStatus === 'cancelled' && <Badge status="default" text="已停止接收日志" />}
-    </Space>
+    </div>
   );
 
   return (
     <Drawer
       open={open}
       title={drawerTitle}
-      width={isMobile ? '100%' : 640}
+      width={640}
       onClose={onClose}
       footer={
-        deployStatus !== 'running' && (
-          <Space>
+        deployStatus !== 'running' ? (
+          <>
             {deployStatus === 'failed' && (
-              <Button icon={<ReloadOutlined />} onClick={start}>重试</Button>
+              <Button icon={<RefreshCw className="size-3.5" />} onClick={start}>
+                重试
+              </Button>
             )}
-            <Button type="primary" onClick={onClose}>关闭</Button>
-          </Space>
-        )
+            <Button variant="primary" onClick={onClose}>
+              关闭
+            </Button>
+          </>
+        ) : undefined
       }
     >
-      <LogTerminal
-        lines={logLines}
-        status={deployStatus}
-        successText="Agent 安装完成"
-        failedText="安装失败，请查看上方日志或手动安装"
-        minHeight={300}
-        maxHeight="calc(100vh - 320px)"
-        style={{ marginBottom: 16 }}
-      />
-
-      {deployStatus === 'failed' && (
-        <Alert
-          type="warning"
-          message="手动安装命令"
-          description={
-            <Space direction="vertical" style={{ width: '100%' }} size={8}>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                如自动安装持续失败，可 SSH 到目标服务器手动执行：
-              </Text>
-              <Space.Compact style={{ width: '100%' }}>
-                <Text
-                  code
-                  style={{
-                    flex: 1,
-                    padding: '4px 8px',
-                    fontSize: 11,
-                    wordBreak: 'break-all',
-                    display: 'block',
-                  }}
-                >
-                  {manualCmd}
-                </Text>
-                <CopyButton text={manualCmd} />
-              </Space.Compact>
-            </Space>
-          }
+      <div className="flex flex-col gap-4">
+        <LogTerminal
+          lines={logLines}
+          status={deployStatus}
+          successText="Agent 安装完成"
+          failedText="安装失败，请查看上方日志或手动安装"
+          minHeight={300}
+          maxHeight="calc(100vh - 300px)"
         />
-      )}
+
+        {deployStatus === 'failed' && (
+          <Alert
+            variant="warning"
+            title="手动安装命令"
+            description={
+              <div className="mt-1.5 flex flex-col gap-2">
+                <div className="text-[12px] text-[var(--np-text-secondary)]">
+                  如自动安装持续失败，可 SSH 到目标服务器手动执行：
+                </div>
+                <div className="flex items-start gap-2">
+                  <code className="min-w-0 flex-1 break-all rounded-[6px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-2.5 py-1.5 font-mono text-[11.5px] text-[var(--np-text-primary)]">
+                    {manualCmd}
+                  </code>
+                  <CopyButton text={manualCmd} />
+                </div>
+              </div>
+            }
+          />
+        )}
+      </div>
     </Drawer>
   );
 }

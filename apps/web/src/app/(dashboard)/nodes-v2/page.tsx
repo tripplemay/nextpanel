@@ -14,13 +14,13 @@ import {
   type NodeMouseHandler,
 } from '@xyflow/react';
 import { GitFork, LayoutGrid, Maximize2, Zap } from 'lucide-react';
-import { Button } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import '@xyflow/react/dist/style.css';
 import PageHeader from '@/components/common/PageHeader';
 import EmptyState from '@/components/common/EmptyState';
 import { CardGridSkeleton } from '@/components/common/skeletons';
+import { Button } from '@/components/ui/button';
 import NodePresetModal from '@/components/nodes/NodePresetModal';
 import ServerFlowNode from '@/components/nodes/topology/ServerFlowNode';
 import MultiChainEdge from '@/components/nodes/topology/MultiChainEdge';
@@ -108,7 +108,6 @@ function TopologyWorkspace() {
     setFlowEdges(topology.edges);
   }, [dataReady, setFlowEdges, setFlowNodes, topology]);
 
-  // 停靠式检查器打开/关闭时重新适应视口，防止画布偏心
   const hasSelection = selection !== null;
   useEffect(() => {
     if (!dataReady || flowNodes.length === 0) return;
@@ -116,7 +115,6 @@ function TopologyWorkspace() {
       void fitView({ padding: 0.16, duration: 200 });
     }, 60);
     return () => window.clearTimeout(timer);
-    // 仅在检查器开闭切换或筛选变化时触发 fitView
   }, [hasSelection, onlyChains, dataReady, fitView, flowNodes.length]);
 
   useEffect(() => {
@@ -224,13 +222,8 @@ function TopologyWorkspace() {
       ) : (
         <div className={styles.topologyShell}>
           <div className={styles.canvasPane}>
-            {/* 哑光浮动工具条 */}
             <div className={styles.toolbar} role="toolbar" aria-label="拓扑视图工具">
-              <button
-                type="button"
-                className={styles.toolbarBtn}
-                onClick={handleRelayout}
-              >
+              <button type="button" className={styles.toolbarBtn} onClick={handleRelayout}>
                 <LayoutGrid size={13} aria-hidden="true" />
                 重排布局
               </button>
@@ -243,11 +236,7 @@ function TopologyWorkspace() {
                 <GitFork size={13} aria-hidden="true" />
                 仅看链式
               </button>
-              <button
-                type="button"
-                className={styles.toolbarBtn}
-                onClick={handleFitView}
-              >
+              <button type="button" className={styles.toolbarBtn} onClick={handleFitView}>
                 <Maximize2 size={13} aria-hidden="true" />
                 适应画布
               </button>
@@ -341,7 +330,7 @@ function TopologyWorkspace() {
         onClose={() => setPresetContext(null)}
         onSuccess={(node: Node) => {
           setPresetContext(null);
-          qc.invalidateQueries({ queryKey: ['nodes'] });
+          void qc.invalidateQueries({ queryKey: ['nodes'] });
           nodeActions.openDeploy(node);
         }}
         defaultDeployMode={presetContext?.mode}

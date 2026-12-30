@@ -1,13 +1,23 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { App, Input, Modal, Typography } from 'antd';
 import type { AxiosError } from 'axios';
+import { toast } from 'sonner';
 import { externalNodesApi } from '@/lib/api';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Field } from '@/components/ui/field';
+import { PasswordInput, Textarea } from '@/components/ui/input';
+import { Alert } from '@/components/ui/display';
 import type { ExternalNode, ExternalNodeCredentials } from '@/types/api';
 
-export default function CredentialDialog({ node, onClose }: { node: ExternalNode; onClose: () => void }) {
-  const { message } = App.useApp();
+export default function CredentialDialog({
+  node,
+  onClose,
+}: {
+  node: ExternalNode;
+  onClose: () => void;
+}) {
   const [password, setPassword] = useState('');
   const [secrets, setSecrets] = useState<ExternalNodeCredentials | null>(null);
   const [pending, setPending] = useState(false);
@@ -31,34 +41,81 @@ export default function CredentialDialog({ node, onClose }: { node: ExternalNode
     } catch (err) {
       if (!controller.signal.aborted) {
         const detail = (err as AxiosError<{ message: string }>).response?.data?.message;
-        message.error(typeof detail === 'string' ? detail : '读取失败，请稍后重试');
+        toast.error(typeof detail === 'string' ? detail : '读取失败，请稍后重试');
       }
     } finally {
-      if (!controller.signal.aborted) { setPending(false); setPassword(''); }
+      if (!controller.signal.aborted) {
+        setPending(false);
+        setPassword('');
+      }
     }
   }
 
   return (
-    <Modal open title={`节点凭据：${node.name}`} onCancel={onClose}
-      onOk={secrets ? onClose : reveal} okText={secrets ? '关闭' : '验证并查看'}
-      okButtonProps={{ disabled: !secrets && !password }} confirmLoading={pending} destroyOnHidden>
+    <Dialog
+      open
+      title={`节点凭据：${node.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="outline" disabled={pending} onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            variant="primary"
+            loading={pending}
+            disabled={!secrets && !password}
+            onClick={() => (secrets ? onClose() : void reveal())}
+          >
+            {secrets ? '关闭' : '验证并查看'}
+          </Button>
+        </>
+      }
+    >
       {secrets ? (
-        <>
-          <Typography.Paragraph type="warning">敏感信息，请勿分享或截图。60 秒后自动关闭，不写入本地缓存。</Typography.Paragraph>
-          {Object.entries(secrets).filter(([, value]) => value !== null).map(([key, value]) => (
-            <div key={key} style={{ marginBottom: 12 }}>
-              <Typography.Text strong>{key}</Typography.Text>
-              <Input.TextArea aria-label={key} value={value ?? ''} readOnly autoSize={{ minRows: 1, maxRows: 5 }} />
-            </div>
-          ))}
-        </>
+        <div className="flex flex-col gap-3">
+          <Alert
+            variant="warning"
+            description="敏感信息，请勿分享或截图。60 秒后自动关闭，不写入本地缓存。"
+          />
+          {Object.entries(secrets)
+            .filter(([, value]) => value !== null)
+            .map(([key, value]) => (
+              <Field key={key} label={key} htmlFor={`cred-${key}`}>
+                <Textarea
+                  id={`cred-${key}`}
+                  aria-label={key}
+                  value={value ?? ''}
+                  readOnly
+                  rows={Math.min(5, Math.max(2, (value ?? '').split('\n').length))}
+                  className="font-mono text-[12px]"
+                />
+              </Field>
+            ))}
+        </div>
       ) : (
-        <>
-          <Typography.Paragraph>请输入当前账户密码。此次凭据访问将记入审计日志。</Typography.Paragraph>
-          <Input.Password aria-label="确认当前密码" autoComplete="current-password" value={password}
-            disabled={pending} onChange={event => setPassword(event.target.value)} onPressEnter={() => { if (password) void reveal(); }} />
-        </>
+        <div className="flex flex-col gap-3">
+          <p className="m-0 text-[13px] text-[var(--np-text-secondary)]">
+            请输入当前账户密码。此次凭据访问将记入审计日志。
+          </p>
+          <Field label="当前密码" htmlFor="ext-cred-password">
+            <PasswordInput
+              id="ext-cred-password"
+              aria-label="确认当前密码"
+              autoComplete="current-password"
+              value={password}
+              disabled={pending}
+              onChange={(event) => setPassword(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && password) {
+                  event.preventDefault();
+                  void reveal();
+                }
+              }}
+            />
+          </Field>
+        </div>
       )}
-    </Modal>
+    </Dialog>
   );
 }

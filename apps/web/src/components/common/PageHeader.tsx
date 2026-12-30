@@ -1,11 +1,10 @@
 'use client';
 
-import { Button, Typography } from 'antd';
 import { Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
 import { useIsMobile } from '@/hooks/useIsMobile';
-
-const { Title } = Typography;
+import { cn } from '@/lib/utils';
 
 interface PageHeaderProps {
   title: string;
@@ -21,37 +20,29 @@ export default function PageHeader({ title, addLabel, onAdd, extra }: PageHeader
 
   return (
     <div
-      className="np-page-header"
+      className="np-page-header sticky top-[56px] z-[90] mb-4 flex min-h-[52px] items-center"
       style={{
-        position: 'sticky',
-        top: 56,
-        zIndex: 90,
-        margin: `-${pad}px -${pad}px 16px`,
+        marginLeft: -pad,
+        marginRight: -pad,
+        marginTop: -pad,
         padding: `10px ${pad}px`,
-        minHeight: 52,
-        display: 'flex',
-        alignItems: 'center',
       }}
     >
-      <div
-        style={{
-          width: '100%',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 8,
-        }}
-      >
-        <Title level={isMobile ? 5 : 4} style={{ margin: 0, lineHeight: 1.3 }}>
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <h1
+          className={cn(
+            'm-0 font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--np-text-primary)]',
+            isMobile ? 'text-[17px]' : 'text-[20px]',
+          )}
+        >
           {title}
-        </Title>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        </h1>
+        <div className="flex flex-wrap items-center gap-2">
           {extra}
           {onAdd && (
             <Button
-              type="primary"
-              icon={<Plus size={15} strokeWidth={2} />}
+              variant="primary"
+              icon={<Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />}
               onClick={() => onAdd()}
             >
               {addLabel ?? '新增'}

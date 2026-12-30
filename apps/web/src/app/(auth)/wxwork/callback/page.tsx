@@ -1,13 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Spin, Result, Button, Typography } from 'antd';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { wxWorkApi } from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
-
-const { Text } = Typography;
+import { Button } from '@/components/ui/button';
+import { Result, Spinner } from '@/components/ui/display';
 
 export default function WxWorkCallbackPage() {
   const router = useRouter();
@@ -30,7 +29,8 @@ export default function WxWorkCallbackPage() {
     }
 
     window.history.replaceState(null, '', window.location.pathname);
-    wxWorkApi.callback(code, state)
+    wxWorkApi
+      .callback(code, state)
       .then((res) => {
         setAuth(res.data.accessToken, res.data.user);
         qc.clear();
@@ -45,20 +45,20 @@ export default function WxWorkCallbackPage() {
 
   if (loading) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Spin size="large" tip="正在登录..." />
+      <div className="flex min-h-screen items-center justify-center bg-[var(--np-bg-canvas)] p-6">
+        <Spinner size="lg" label="正在登录..." />
       </div>
     );
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div className="flex min-h-screen items-center justify-center bg-[var(--np-bg-canvas)] p-6">
       <Result
         status="error"
         title="登录失败"
-        subTitle={<Text type="secondary">{error}</Text>}
+        subTitle={error}
         extra={
-          <Button type="primary" onClick={() => router.push('/login')}>
+          <Button variant="primary" onClick={() => router.push('/login')}>
             返回登录页
           </Button>
         }

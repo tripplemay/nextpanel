@@ -144,7 +144,7 @@ export default function CommandPalette({ compact = false, triggerClassName }: Co
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-[1000] bg-black/35 transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 dark:bg-black/60" />
         <Dialog.Popup
-          className="np-glass fixed top-[16vh] left-1/2 z-[1001] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 overflow-hidden rounded-[12px] border border-[var(--np-border-default)] bg-[color-mix(in_oklch,var(--np-bg-surface-3)_92%,transparent)] backdrop-blur-md backdrop-saturate-[140%] transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] outline-none data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0"
+          className="np-glass fixed top-[14vh] left-1/2 z-[1001] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 overflow-hidden rounded-[12px] border border-[var(--np-border-default)] bg-[color-mix(in_srgb,var(--np-bg-surface-3)_92%,transparent)] backdrop-blur-md backdrop-saturate-[140%] transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] outline-none data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0"
           style={{ boxShadow: 'var(--np-shadow-overlay)' }}
         >
           <Dialog.Title className="sr-only">命令面板</Dialog.Title>
@@ -172,7 +172,7 @@ export default function CommandPalette({ compact = false, triggerClassName }: Co
               <kbd className="np-kbd shrink-0 text-[var(--np-text-muted)]">ESC</kbd>
             </div>
 
-            <Command.List className="max-h-[380px] overflow-y-auto p-1.5">
+            <Command.List className="max-h-[min(420px,56vh)] overflow-y-auto px-1.5 pt-1.5 pb-2.5 [scrollbar-gutter:stable]">
               <Command.Empty className="py-10 text-center text-[13px] text-[var(--np-text-muted)]">
                 没有匹配的结果
               </Command.Empty>

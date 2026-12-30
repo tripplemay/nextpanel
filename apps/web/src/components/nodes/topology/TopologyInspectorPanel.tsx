@@ -2,7 +2,6 @@
 
 import type { ReactNode } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
-import { Button, Dropdown, Switch, Tooltip } from 'antd';
 import {
   CloudUpload,
   FileText,
@@ -19,6 +18,9 @@ import {
 } from 'lucide-react';
 import EmptyState from '@/components/common/EmptyState';
 import StatusTag from '@/components/common/StatusTag';
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/disclosure';
+import { DropdownMenu, Tooltip } from '@/components/ui/overlays';
 import { LatencyBar, ProgressRing, SplitBar, StatusDotLabel } from '@/components/ui/atoms';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { formatBytes, formatTimeAgo } from '@/lib/format';
@@ -132,12 +134,9 @@ function NodeRow({
         {node.exitType === 'SOCKS5' && (
           <span className={styles.neutralPill}>出口 {node.socksExitName ?? 'SOCKS5'}</span>
         )}
-        {missingExit && (
-          <StatusDotLabel tone="error" label="出口服务器缺失" pill />
-        )}
+        {missingExit && <StatusDotLabel tone="error" label="出口服务器缺失" pill />}
       </div>
 
-      {/* 流量双轨 + 延迟 */}
       <div className={styles.panelTrafficRow}>
         <div className="min-w-0 flex-1">
           {hasStats ? (
@@ -185,18 +184,17 @@ function NodeRow({
         </div>
       </div>
 
-      {/* 3 个核心操作 + ⋯ 溢出菜单（取代原 9 个挤成一排的图标按钮） */}
       <div className={styles.panelNodeActions}>
         <Switch
-          size="small"
-          aria-label={`启停 ${node.name}`}
+          size="sm"
+          ariaLabel={`启停 ${node.name}`}
           checked={node.enabled}
           loading={nodeActions.togglingId === node.id}
-          onChange={() => nodeActions.toggleNode(node)}
+          onCheckedChange={() => nodeActions.toggleNode(node)}
         />
         <div className={styles.panelPrimaryActions}>
           <Button
-            size="small"
+            size="sm"
             icon={<Zap size={12} />}
             loading={nodeActions.testingId === node.id}
             onClick={() => nodeActions.testNode(node)}
@@ -204,19 +202,23 @@ function NodeRow({
             测试
           </Button>
           <Button
-            size="small"
+            size="sm"
             icon={<CloudUpload size={12} />}
             onClick={() => nodeActions.openDeploy(node)}
           >
             部署
           </Button>
-          <Dropdown trigger={['click']} menu={{ items: overflowItems }}>
-            <Button
-              size="small"
-              aria-label={`更多操作 ${node.name}`}
-              icon={<MoreHorizontal size={14} />}
-            />
-          </Dropdown>
+          <DropdownMenu
+            items={overflowItems}
+            trigger={
+              <Button
+                size="iconSm"
+                variant="default"
+                aria-label={`更多操作 ${node.name}`}
+                icon={<MoreHorizontal size={14} />}
+              />
+            }
+          />
         </div>
       </div>
     </div>
@@ -307,8 +309,8 @@ export default function TopologyInspectorPanel({
             )}
           </div>
           <Button
-            size="small"
-            type="text"
+            size="iconSm"
+            variant="ghost"
             aria-label="关闭"
             icon={<X size={15} />}
             onClick={onClose}
@@ -363,15 +365,14 @@ export default function TopologyInspectorPanel({
             </div>
           </div>
           <Button
-            size="small"
-            type="text"
+            size="iconSm"
+            variant="ghost"
             aria-label="关闭"
             icon={<X size={15} />}
             onClick={onClose}
           />
         </div>
 
-        {/* 服务器资源迷你仪表 */}
         <div className={styles.panelGauges}>
           {(
             [
@@ -407,7 +408,7 @@ export default function TopologyInspectorPanel({
           emptyText="暂无普通入口"
           action={
             <Button
-              size="small"
+              size="sm"
               icon={<Plus size={12} />}
               onClick={() => onAddDirectNode(server.id)}
             >
@@ -424,7 +425,7 @@ export default function TopologyInspectorPanel({
           missingExitIds={missingExitIds}
           action={
             <Button
-              size="small"
+              size="sm"
               icon={<Link2 size={12} />}
               onClick={() => onAddChainNode(server.id)}
             >
@@ -436,7 +437,6 @@ export default function TopologyInspectorPanel({
     );
   }
 
-  // 移动端使用 Base UI Dialog 抽屉，避免挤压小屏画布
   if (isMobile) {
     return (
       <Dialog.Root

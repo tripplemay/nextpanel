@@ -1,13 +1,28 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, App, Button, Form, Select, Space, Switch, Typography } from 'antd';
+import { Controller, useWatch, type UseFormReturn } from 'react-hook-form';
 import { AlertTriangle, FileWarning, GlobeLock, ServerCrash, ShieldAlert, type LucideIcon } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import type { FormInstance } from 'antd';
+import { toast } from 'sonner';
 import { subscriptionsApi } from '@/lib/api';
 import { cfEndpointReady } from '@/lib/cf-origin';
-import type { CfAccessCheckResult, CreateSubscriptionDto, Node } from '@/types/api';
+import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
+import { MultiSelect, Select } from '@/components/ui/select';
+import { Switch } from '@/components/ui/disclosure';
+import { Alert } from '@/components/ui/display';
+import { useConfirm } from '@/components/ui/confirm';
+import type { CfAccessCheckResult, Node } from '@/types/api';
+
+export interface SubscriptionFormValues {
+  name: string;
+  nodeIds: string[];
+  externalNodeIds: string[];
+  cfOnly: boolean;
+  cfAuto: boolean;
+  cfPreferredIps: string[];
+}
 
 const FINDINGS: Record<string, { text: string; icon: LucideIcon; severity: 'error' | 'warn' }> = {
   ENTRY_IS_EXIT: {
@@ -68,22 +83,24 @@ export default function CfAccessFields({
   protectedIds,
   loading,
 }: {
-  form: FormInstance<CreateSubscriptionDto>;
+  form: UseFormReturn<SubscriptionFormValues>;
   nodes: Node[];
   locked: boolean;
   protectedIds: string[];
   loading: boolean;
 }) {
-  const enabled = Form.useWatch('cfOnly', form);
-  const automatic = Form.useWatch('cfAuto', form) === true;
-  const preferredIps: string[] = Form.useWatch('cfPreferredIps', form) ?? [];
-  const selectedIds: string[] = Form.useWatch('nodeIds', form) ?? [];
-  const externalIds: string[] = Form.useWatch('externalNodeIds', form) ?? [];
+  const enabled = useWatch({ control: form.control, name: 'cfOnly' }) ?? false;
+  const automatic = useWatch({ control: form.control, name: 'cfAuto' }) === true;
+  const preferredIps = useWatch({ control: form.control, name: 'cfPreferredIps' }) ?? [];
+  const selectedIds = useWatch({ control: form.control, name: 'nodeIds' }) ?? [];
+  const externalIds = useWatch({ control: form.control, name: 'externalNodeIds' }) ?? [];
+
   const [nodeId, setNodeId] = useState<string>();
   const [ip, setIp] = useState('');
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<{ key: string; result: CfAccessCheckResult }>();
-  const { message, modal } = App.useApp();
+  const confirm = useConfirm();
+
   const eligible = nodes.filter(
     (n) =>
       selectedIds.includes(n.id) &&
@@ -115,15 +132,15 @@ export default function CfAccessFields({
   });
 
   function rollback() {
-    modal.confirm({
+    void confirm({
       title: '回退上一批候选并暂停该节点自动维护？',
       content: '仅恢复仍符合 CF 限制的有效结果，不更改源站。没有安全恢复点时会拒绝。',
-      onOk: async () => {
+      onConfirm: async () => {
         try {
           await subscriptionsApi.rollbackCfOptimization(nodeId!);
           await optimization.refetch();
         } catch (error) {
-          message.error(subscriptionError(error));
+          toast.error(subscriptionError(error));
           throw error;
         }
       },
@@ -138,7 +155,7 @@ export default function CfAccessFields({
       setCheck({ key: checkKey, result });
     } catch (error) {
       setCheck(undefined);
-      message.error(subscriptionError(error));
+      toast.error(subscriptionError(error));
     } finally {
       setBusy(false);
     }
@@ -147,65 +164,69 @@ export default function CfAccessFields({
   const optData = optimization.data;
   const optRegions = optData?.regions ?? [];
   const optMissing = optData?.missingRegions ?? [];
+  const { errors } = form.formState;
 
   return (
-    <>
-      <Form.Item
-        name="cfAuto"
-        label="CF 自动优选（支持混合订阅）"
-        valuePropName="checked"
-        dependencies={['nodeIds', 'cfOnly']}
-        rules={[
-          {
-            validator: async (_, value) => {
-              if (value && (loading || eligible.length < 1 || eligible.length > 20)) {
-                throw new Error(
-                  loading
-                    ? '正在加载节点，请稍后保存。'
-                    : `当前有 ${eligible.length} 个兼容 CF 节点；自动优选需要 1–20 个。其他节点可保留。`,
-                );
-              }
-            },
-          },
-        ]}
-      >
-        <Switch aria-label="CF 自动优选" />
-      </Form.Item>
-      <Form.Item
-        name="cfOnly"
-        label="严格 CF-only（整条订阅仅允许 CDN 节点）"
-        valuePropName="checked"
-        dependencies={['nodeIds', 'externalNodeIds']}
-        rules={[
-          {
-            validator: async (_, value) => {
-              if (value && (loading || strictErrors.length)) {
-                throw new Error(loading ? '正在加载节点，请稍后保存。' : strictErrors.join(' '));
-              }
-            },
-          },
-        ]}
-      >
-        <Switch
-          aria-label="严格 CF-only"
-          disabled={locked}
-          onChange={(checked) => {
-            if (checked) form.setFieldValue('cfAuto', true);
-            else form.setFieldValue('cfPreferredIps', []);
-          }}
-        />
-      </Form.Item>
+    <div className="flex flex-col gap-3.5">
+      <Field error={errors.cfAuto?.message}>
+        <div className="flex items-center justify-between gap-3 rounded-[8px] border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-3 py-2.5">
+          <span className="text-[13px] font-medium text-[var(--np-text-primary)]">
+            CF 自动优选（支持混合订阅）
+          </span>
+          <Controller
+            control={form.control}
+            name="cfAuto"
+            render={({ field }) => (
+              <Switch
+                ariaLabel="CF 自动优选"
+                checked={field.value}
+                onCheckedChange={(checked) => {
+                  field.onChange(checked);
+                  form.clearErrors('cfAuto');
+                }}
+              />
+            )}
+          />
+        </div>
+      </Field>
+
+      <Field error={errors.cfOnly?.message}>
+        <div className="flex items-center justify-between gap-3 rounded-[8px] border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-3 py-2.5">
+          <span className="text-[13px] font-medium text-[var(--np-text-primary)]">
+            严格 CF-only（整条订阅仅允许 CDN 节点）
+          </span>
+          <Controller
+            control={form.control}
+            name="cfOnly"
+            render={({ field }) => (
+              <Switch
+                ariaLabel="严格 CF-only"
+                disabled={locked}
+                checked={field.value}
+                onCheckedChange={(checked) => {
+                  field.onChange(checked);
+                  if (checked) {
+                    form.setValue('cfAuto', true, { shouldValidate: false });
+                  } else {
+                    form.setValue('cfPreferredIps', [], { shouldValidate: false });
+                  }
+                  form.clearErrors('cfOnly');
+                }}
+              />
+            )}
+          />
+        </div>
+      </Field>
 
       {enabled && (
         <>
           <Alert
-            type="warning"
-            showIcon
+            variant="warning"
             title="全程 CDN；源站隐藏需独立验收"
             description="仅支持 1–20 个托管 VLESS+WS/XHTTP+TLS 节点，不可混入其他协议或外部节点。XHTTP CDN 需使用试点导出。默认线路也固定为已验证的 CF IP；全部不可用则失败，不回退源站。入口/出口共用 IP 仍可能泄漏源站。"
           />
           {!!strictErrors.length && (
-            <Alert type="error" showIcon title="当前选择不符合严格 CF-only" description={strictErrors.join(' ')} />
+            <Alert variant="error" title="当前选择不符合严格 CF-only" description={strictErrors.join(' ')} />
           )}
         </>
       )}
@@ -214,63 +235,70 @@ export default function CfAccessFields({
         <>
           {!enabled && (
             <Alert
-              type="info"
-              showIcon
+              variant="info"
               title="混合订阅：仅 CF 节点使用 CDN 优选"
               description={`当前 ${eligible.length} 个兼容 CF 节点，其他 ${selectedIds.length - eligible.length} 个托管节点和 ${externalIds.length} 个外部节点保持原样。CF 节点无安全地址时省略，不回退源站。关闭自动优选后，已保护节点仍使用默认 CDN；请刷新客户端完整订阅。非 CF 节点不具备 CDN 隐藏保证。`}
             />
           )}
           {!!unavailableProtected.length && (
             <Alert
-              type="warning"
-              showIcon
+              variant="warning"
               title="部分已保护节点配置发生变化"
               description={`这些节点将停止导出，而不会转为直连：${unavailableProtected.map((n) => n.name).join('、')}。`}
             />
           )}
           {automatic && (
             <Alert
-              type="info"
-              showIcon
+              variant="info"
               title="每个节点一个自动入口，无需手选优选 IP"
               description="Clash/Mihomo、Sing-box/HomeProxy 主选择列表每个托管节点只保留一个自动入口。内部每地区最多 1 个首选 IP，加默认 CDN；相同 IP 合并，缺测时保留通用兜底。地区是测点部署地，不是用户所在地或运营商。请刷新完整订阅；Mihomo 随后每 15 分钟更新候选、每 5 分钟测速。普通 Base64 仅支持精简后的线路列表，其他客户端需启用订阅更新。"
             />
           )}
           {enabled && !automatic && (
-            <Form.Item
-              name="cfPreferredIps"
+            <Field
               label="优选 CF IP（按优先顺序，最多 3 个）"
-              style={{ marginTop: 16 }}
-              extra="只接受 CF 公网 IPv4/IPv6，不接受域名、端口或 URL。SNI、传输 Host 保留原业务域名。留空仅使用默认 CF 线路。"
-              rules={[{ type: 'array', max: 3, message: '最多填写 3 个 CF IP' }]}
+              htmlFor="cfPreferredIps"
+              description="只接受 CF 公网 IPv4/IPv6，不接受域名、端口或 URL。SNI、传输 Host 保留原业务域名。留空仅使用默认 CF 线路。"
+              error={errors.cfPreferredIps?.message}
             >
-              <Select
-                mode="tags"
-                tokenSeparators={[',', ' ', '\n']}
-                options={[]}
-                placeholder="输入 IP 后按回车；不自动推荐未经实测的 IP"
+              <Controller
+                control={form.control}
+                name="cfPreferredIps"
+                render={({ field }) => (
+                  <MultiSelect
+                    id="cfPreferredIps"
+                    allowCreate
+                    value={field.value ?? []}
+                    onValueChange={(next) => {
+                      field.onChange(next);
+                      form.clearErrors('cfPreferredIps');
+                    }}
+                    placeholder="输入 IP 后按回车；不自动推荐未经实测的 IP"
+                  />
+                )}
               />
-            </Form.Item>
+            </Field>
           )}
 
-          <Space orientation="vertical" style={{ width: '100%' }}>
-            <Typography.Text strong>面板侧连通性检查（不代表用户网络速度）</Typography.Text>
+          <div className="flex flex-col gap-2.5 rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] p-3.5">
+            <span className="text-[13px] font-semibold text-[var(--np-text-primary)]">
+              面板侧连通性检查（不代表用户网络速度）
+            </span>
+
             <Select
-              aria-label="检查 CF 节点"
-              style={{ width: '100%' }}
+              ariaLabel="检查 CF 节点"
               placeholder="选择本次要检查的节点"
               value={selectedNode?.id}
-              onChange={setNodeId}
+              onValueChange={setNodeId}
               options={eligible.map((n) => ({ value: n.id, label: `${n.name} — ${n.domain}` }))}
             />
 
             {automatic && selectedNode && (
               <>
-                {optimization.isError && <Alert type="error" title={subscriptionError(optimization.error)} />}
+                {optimization.isError && <Alert variant="error" title={subscriptionError(optimization.error)} />}
                 {optData && (
                   <Alert
-                    type="warning"
-                    showIcon
+                    variant="warning"
                     title={
                       optData.paused
                         ? '该节点自动维护已暂停，候选仍受过期限制'
@@ -288,7 +316,6 @@ export default function CfAccessFields({
                           ；机房测点不代表当地所有用户。
                         </div>
 
-                        {/* 地区健康点阵 */}
                         {optRegions.length > 0 && (
                           <div className="flex flex-wrap gap-1.5" aria-label="地区健康状态">
                             {optRegions.map((r) => {
@@ -330,7 +357,6 @@ export default function CfAccessFields({
                           <div>测点配置或官方网段同步异常，请联系管理员。</div>
                         )}
 
-                        {/* 候选延迟水平条 */}
                         {optData.profiles.map((p) => {
                           const maxMs = Math.max(200, ...p.candidates.map((c) => c.latency));
                           return (
@@ -399,53 +425,55 @@ export default function CfAccessFields({
                     }
                   />
                 )}
-                <Space wrap>
-                  <Button onClick={rollback}>回退上一批并暂停</Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" onClick={rollback}>
+                    回退上一批并暂停
+                  </Button>
                   <Button
+                    size="sm"
                     onClick={async () => {
                       try {
                         await subscriptionsApi.resumeCfOptimization(nodeId!);
                         await optimization.refetch();
                       } catch (error) {
-                        message.error(subscriptionError(error));
+                        toast.error(subscriptionError(error));
                       }
                     }}
                   >
                     恢复自动维护
                   </Button>
-                </Space>
+                </div>
               </>
             )}
 
             <Select
-              aria-label="检查 CF 接入地址"
-              style={{ width: '100%' }}
+              ariaLabel="检查 CF 接入地址"
               value={ip}
-              onChange={setIp}
+              onValueChange={(val) => setIp(val ?? '')}
               options={[
                 { value: '', label: '默认 CF 地址（解析并验证后固定）' },
                 ...preferredIps.map((value) => ({ value, label: value })),
               ]}
             />
-            <Button
-              onClick={runCheck}
-              loading={busy}
-              disabled={!selectedNode || (!!ip && !preferredIps.includes(ip))}
-            >
-              检查所选线路与源站风险
-            </Button>
+            <div>
+              <Button
+                onClick={runCheck}
+                loading={busy}
+                disabled={!selectedNode || (!!ip && !preferredIps.includes(ip))}
+              >
+                检查所选线路与源站风险
+              </Button>
+            </div>
 
             {currentResult && (
               <>
                 <Alert
-                  type={currentResult.reachable ? 'success' : 'error'}
-                  showIcon
+                  variant={currentResult.reachable ? 'success' : 'error'}
                   title={`${currentResult.address ?? '无可用 CF 地址'}：${currentResult.message}`}
                   description={`测点：面板服务器；时间：${currentResult.testedAt}。请在实际使用网络更新订阅后，用 Clash 做高峰/非高峰验证。`}
                 />
                 <Alert
-                  type="warning"
-                  showIcon
+                  variant="warning"
                   title="源站隐藏：未验收"
                   description={
                     <div className="flex flex-col gap-1.5" role="list" aria-label="源站隐藏风险检查项">
@@ -478,9 +506,10 @@ export default function CfAccessFields({
                 />
               </>
             )}
-          </Space>
+          </div>
         </>
       )}
-    </>
+      {loading && <span className="text-[11.5px] text-[var(--np-text-muted)]">正在加载节点列表…</span>}
+    </div>
   );
 }
