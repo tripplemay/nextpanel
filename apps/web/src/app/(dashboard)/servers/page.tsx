@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   ShieldQuestion,
   Trash2,
+  Unlock,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -87,6 +88,144 @@ function GfwShield({ gfwBlocked }: { gfwBlocked: boolean | null }) {
         aria-label="GFW 未检测"
       />
     </Tooltip>
+  );
+}
+
+/** 单枚手动标签药丸：点击弹出重命名/删除 Popover（中性发丝边框，零彩虹噪音） */
+function ManualTagPill({
+  name,
+  onRename,
+  onDelete,
+}: {
+  name: string;
+  onRename: (oldName: string, newName: string) => void;
+  onDelete: (name: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [editValue, setEditValue] = useState(name);
+
+  const handleRename = () => {
+    const trimmed = editValue.trim();
+    if (trimmed && trimmed !== name) {
+      onRename(name, trimmed);
+    }
+    setOpen(false);
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setEditValue(name);
+        setOpen(next);
+      }}
+      title="编辑标签"
+      trigger="click"
+      placement="bottom"
+      content={
+        <div className="flex w-[184px] flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+          <Input
+            size="small"
+            aria-label={`重命名标签 ${name}`}
+            value={editValue}
+            onChange={(e) => setEditValue(e.target.value)}
+            onPressEnter={handleRename}
+            autoFocus
+          />
+          <div className="flex items-center gap-1.5">
+            <Button size="small" type="primary" icon={<Pencil size={12} />} onClick={handleRename}>
+              改名
+            </Button>
+            <Button
+              size="small"
+              danger
+              icon={<Trash2 size={12} />}
+              onClick={() => {
+                onDelete(name);
+                setOpen(false);
+              }}
+            >
+              删除
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <button
+        type="button"
+        aria-label={`编辑标签 ${name}`}
+        onClick={(e) => e.stopPropagation()}
+        className="max-w-[76px] cursor-pointer truncate rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11.5px] leading-tight text-[var(--np-text-secondary)] transition-colors hover:border-[var(--np-border-strong)] hover:text-[var(--np-text-primary)]"
+      >
+        {name}
+      </button>
+    </Popover>
+  );
+}
+
+/** 紧凑服务器标签列（2 + '+N'）：保留内联改名/删除手动标签，自动标签只读 */
+function CompactServerTags({
+  tags,
+  autoTags,
+  onRename,
+  onDelete,
+}: {
+  tags: string[];
+  autoTags: string[];
+  onRename: (oldName: string, newName: string) => void;
+  onDelete: (name: string) => void;
+}) {
+  const entries = [
+    ...tags.map((name) => ({ key: `m:${name}`, name, isAuto: false })),
+    ...autoTags.map((name) => ({ key: `a:${name}`, name, isAuto: true })),
+  ];
+  if (entries.length === 0) return <span className="text-[var(--np-text-muted)]">—</span>;
+
+  const renderEntry = (entry: { key: string; name: string; isAuto: boolean }) =>
+    entry.isAuto ? (
+      <Tooltip key={entry.key} title="自动标签，由 IP 检测结果生成">
+        <span className="inline-flex max-w-[76px] items-center gap-0.5 truncate rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11.5px] italic leading-tight text-[var(--np-text-muted)]">
+          <Unlock size={10} className="shrink-0" aria-hidden="true" />
+          <span className="truncate">{entry.name}</span>
+        </span>
+      </Tooltip>
+    ) : (
+      <ManualTagPill
+        key={entry.key}
+        name={entry.name}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    );
+
+  const visible = entries.slice(0, 2);
+  const overflow = entries.slice(2);
+
+  return (
+    <div className="flex max-w-[118px] flex-wrap items-center gap-1">
+      {visible.map(renderEntry)}
+      {overflow.length > 0 && (
+        <Popover
+          title={`其余标签（${overflow.length}）`}
+          trigger="click"
+          placement="bottom"
+          content={
+            <div className="flex max-w-[240px] flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
+              {overflow.map(renderEntry)}
+            </div>
+          }
+        >
+          <button
+            type="button"
+            aria-label={`查看其余 ${overflow.length} 个标签`}
+            onClick={(e) => e.stopPropagation()}
+            className="cursor-pointer rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1 py-0.5 font-mono text-[11.5px] leading-tight text-[var(--np-text-muted)] transition-colors hover:border-[var(--np-border-strong)] hover:text-[var(--np-text-primary)]"
+          >
+            +{overflow.length}
+          </button>
+        </Popover>
+      )}
+    </div>
   );
 }
 
@@ -177,6 +316,12 @@ export default function ServersPage() {
     queryFn: () => nodesApi.list().then((r) => r.data as Node[]),
     enabled: viewMode === 'map',
     staleTime: 30_000,
+  });
+
+  const updateTagsMutation = useMutation({
+    mutationFn: ({ id, tags }: { id: string; tags: string[] }) => serversApi.update(id, { tags }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['servers'] }),
+    onError: () => message.error('标签更新失败'),
   });
 
   const agentUpdateMutation = useMutation({
@@ -518,28 +663,20 @@ export default function ServersPage() {
       enableSorting: false,
       meta: { width: 124 } satisfies DataTableColumnMeta,
       cell: ({ row }) => {
-        const all = [...row.original.tags, ...(row.original.autoTags ?? [])];
-        if (all.length === 0) return <span className="text-[var(--np-text-muted)]">—</span>;
-        const shown = all.slice(0, 2);
-        const rest = all.length - shown.length;
+        const record = row.original;
         return (
-          <div className="flex max-w-[118px] flex-wrap items-center gap-1">
-            {shown.map((t) => (
-              <span
-                key={t}
-                className="max-w-[76px] truncate rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11.5px] leading-tight text-[var(--np-text-secondary)]"
-              >
-                {t}
-              </span>
-            ))}
-            {rest > 0 && (
-              <Tooltip title={all.slice(2).join('、')}>
-                <span className="rounded border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1 py-0.5 font-mono text-[11.5px] leading-tight text-[var(--np-text-muted)]">
-                  +{rest}
-                </span>
-              </Tooltip>
-            )}
-          </div>
+          <CompactServerTags
+            tags={record.tags}
+            autoTags={record.autoTags ?? []}
+            onRename={(oldName, newName) => {
+              const newTags = record.tags.map((t) => (t === oldName ? newName : t));
+              updateTagsMutation.mutate({ id: record.id, tags: newTags });
+            }}
+            onDelete={(name) => {
+              const newTags = record.tags.filter((t) => t !== name);
+              updateTagsMutation.mutate({ id: record.id, tags: newTags });
+            }}
+          />
         );
       },
     },
