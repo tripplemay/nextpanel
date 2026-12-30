@@ -162,10 +162,10 @@
     --chart-3: oklch(0.53 0.111 75);
     --chart-4: oklch(0.52 0.175 305);
     --chart-5: oklch(0.54 0.185 25);
-    --np-heat-good: color-mix(in oklch, var(--np-bg-surface-1), var(--np-status-online) 12%);
-    --np-heat-warn: color-mix(in oklch, var(--np-bg-surface-1), var(--np-status-warn) 12%);
-    --np-heat-high: color-mix(in oklch, var(--np-bg-surface-1), var(--np-status-error) 12%);
-    --np-heat-timeout: color-mix(in oklch, var(--np-bg-surface-1), var(--np-status-error) 16%);
+    --np-heat-good: color-mix(in srgb, var(--np-bg-surface-1), var(--np-status-online) 12%);
+    --np-heat-warn: color-mix(in srgb, var(--np-bg-surface-1), var(--np-status-warn) 12%);
+    --np-heat-high: color-mix(in srgb, var(--np-bg-surface-1), var(--np-status-error) 12%);
+    --np-heat-timeout: color-mix(in srgb, var(--np-bg-surface-1), var(--np-status-error) 16%);
   }
 
   :root[data-theme='dark'] {
@@ -197,10 +197,10 @@
     --chart-3: oklch(0.78 0.145 78);
     --chart-4: oklch(0.69 0.165 305);
     --chart-5: oklch(0.68 0.185 25);
-    --np-heat-good: color-mix(in oklch, var(--np-bg-surface-1), var(--np-status-online) 16%);
-    --np-heat-warn: color-mix(in oklch, var(--np-bg-surface-1), var(--np-status-warn) 16%);
-    --np-heat-high: color-mix(in oklch, var(--np-bg-surface-1), var(--np-status-error) 16%);
-    --np-heat-timeout: color-mix(in oklch, var(--np-bg-surface-1), var(--np-status-error) 22%);
+    --np-heat-good: color-mix(in srgb, var(--np-bg-surface-1), var(--np-status-online) 16%);
+    --np-heat-warn: color-mix(in srgb, var(--np-bg-surface-1), var(--np-status-warn) 16%);
+    --np-heat-high: color-mix(in srgb, var(--np-bg-surface-1), var(--np-status-error) 16%);
+    --np-heat-timeout: color-mix(in srgb, var(--np-bg-surface-1), var(--np-status-error) 22%);
   }
 }
 
