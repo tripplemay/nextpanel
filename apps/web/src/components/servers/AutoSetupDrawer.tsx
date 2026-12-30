@@ -1,16 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
-import { Drawer, Button, Space, Badge, Typography } from 'antd';
-import {
-  CheckCircleFilled,
-  CloseCircleFilled,
-  ReloadOutlined,
-} from '@ant-design/icons';
+import { RefreshCw } from 'lucide-react';
 import { useDeployStream } from '@/hooks/useDeployStream';
 import LogTerminal from '@/components/common/LogTerminal';
-
-const { Text } = Typography;
+import { Button } from '@/components/ui/button';
+import { Drawer } from '@/components/ui/dialog';
+import { StatusDotLabel } from '@/components/ui/atoms';
 
 interface Props {
   open: boolean;
@@ -40,22 +36,21 @@ export default function AutoSetupDrawer({
       start();
     }
     return abort;
-
   }, [open, serverId]);
 
   const drawerTitle = (
-    <Space>
+    <div className="flex flex-wrap items-center gap-2">
       <span>SSH 连接检查 — {serverName}</span>
-      {deployStatus === 'running' && <Badge status="processing" text="检查中" />}
-      {deployStatus === 'success' && (
-        <Text type="success"><CheckCircleFilled /> 检查完成</Text>
+      {deployStatus === 'running' && <StatusDotLabel tone="info" label="检查中" pulse pill />}
+      {deployStatus === 'success' && <StatusDotLabel tone="online" label="检查完成" pill />}
+      {deployStatus === 'failed' && <StatusDotLabel tone="error" label="检查失败" pill />}
+      {deployStatus === 'interrupted' && (
+        <StatusDotLabel tone="warn" label="连接中断，结果未知" pill />
       )}
-      {deployStatus === 'failed' && (
-        <Text type="danger"><CloseCircleFilled /> 检查失败</Text>
+      {deployStatus === 'cancelled' && (
+        <StatusDotLabel tone="idle" label="已停止接收日志" pill />
       )}
-      {deployStatus === 'interrupted' && <Badge status="warning" text="连接中断，结果未知" />}
-      {deployStatus === 'cancelled' && <Badge status="default" text="已停止接收日志" />}
-    </Space>
+    </div>
   );
 
   return (
@@ -65,14 +60,18 @@ export default function AutoSetupDrawer({
       width={640}
       onClose={onClose}
       footer={
-        deployStatus !== 'running' && (
-          <Space>
+        deployStatus !== 'running' ? (
+          <>
             {deployStatus === 'failed' && (
-              <Button icon={<ReloadOutlined />} onClick={start}>重试</Button>
+              <Button icon={<RefreshCw className="size-3.5" />} onClick={start}>
+                重试
+              </Button>
             )}
-            <Button type="primary" onClick={onClose}>关闭</Button>
-          </Space>
-        )
+            <Button variant="primary" onClick={onClose}>
+              关闭
+            </Button>
+          </>
+        ) : undefined
       }
     >
       <LogTerminal
@@ -81,7 +80,7 @@ export default function AutoSetupDrawer({
         successText="SSH 检查完成；未部署节点，请使用节点协议预设"
         failedText="SSH 检查失败，请查看上方日志"
         minHeight={300}
-        maxHeight="calc(100vh - 280px)"
+        maxHeight="calc(100vh - 260px)"
       />
     </Drawer>
   );

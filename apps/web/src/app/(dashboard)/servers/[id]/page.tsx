@@ -3,29 +3,12 @@
 import { use, useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import dayjs from '@/lib/dayjs';
-import {
-  App,
-  Row,
-  Col,
-  Button,
-  Descriptions,
-  Tag,
-  Table,
-  Typography,
-  Space,
-  Tooltip as AntTooltip,
-  Alert,
-  Modal,
-  Form,
-  Select,
-  Input,
-  Skeleton,
-} from 'antd';
+import { toast } from 'sonner';
+import type { ColumnDef } from '@tanstack/react-table';
 import {
   ArrowLeft,
   ArrowUp,
   ArrowDown,
-  AlertCircle,
   ShieldCheck,
   ShieldAlert,
   ShieldQuestion,
@@ -42,48 +25,59 @@ import IpCheckCard from '@/components/servers/IpCheckCard';
 import ServerTagList from '@/components/servers/ServerTagList';
 import HardwareInfoCard from '@/components/servers/HardwareInfoCard';
 import { KpiNumber, ProgressRing, StatusDotLabel } from '@/components/ui/atoms';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { useConfirm } from '@/components/ui/confirm';
+import { Field } from '@/components/ui/field';
+import { Textarea } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Tooltip } from '@/components/ui/overlays';
+import { Alert, Badge, Descriptions, Skeleton } from '@/components/ui/display';
+import { DataTable, type DataTableColumnMeta } from '@/components/ui/data-table';
 import { statusColors, pingColor, heartbeatColor } from '@/theme/semantic';
 import type { Node, Metric, OperationLogEntry } from '@/types/api';
-import type { ColumnType } from 'antd/es/table';
 
 // recharts 体积较大，图表按需加载（仅本页使用，不进入其他页面首屏包）
 const MetricsChart = dynamic(() => import('@/components/servers/MetricsChart'), {
   ssr: false,
-  loading: () => <Skeleton active paragraph={{ rows: 4 }} />,
+  loading: () => (
+    <div className="flex flex-col gap-2">
+      <Skeleton className="h-4 w-1/3" />
+      <Skeleton className="h-[220px] w-full" />
+    </div>
+  ),
 });
-
-const { Title, Text } = Typography;
 
 type MetricRange = 'latest' | '1h' | '6h' | '24h' | '7d' | '14d';
 
 function GfwPill({ gfwBlocked }: { gfwBlocked: boolean | null | undefined }) {
   if (gfwBlocked === false) {
     return (
-      <AntTooltip title="未被封锁">
+      <Tooltip title="未被封锁">
         <span className="inline-flex items-center gap-1 rounded-full border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-2 py-0.5 text-[11.5px] text-[var(--np-text-secondary)]">
           <ShieldCheck size={12} style={{ color: statusColors.success }} aria-hidden="true" />
           未被封锁
         </span>
-      </AntTooltip>
+      </Tooltip>
     );
   }
   if (gfwBlocked === true) {
     return (
-      <AntTooltip title="已被封锁">
+      <Tooltip title="已被封锁">
         <span className="inline-flex items-center gap-1 rounded-full border border-[var(--np-border-subtle)] bg-[var(--np-heat-timeout)] px-2 py-0.5 text-[11.5px] text-[var(--np-text-primary)]">
           <ShieldAlert size={12} style={{ color: statusColors.error }} aria-hidden="true" />
           已被封锁
         </span>
-      </AntTooltip>
+      </Tooltip>
     );
   }
   return (
-    <AntTooltip title="GFW 未检测">
+    <Tooltip title="GFW 未检测">
       <span className="inline-flex items-center gap-1 rounded-full border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-2 py-0.5 text-[11.5px] text-[var(--np-text-muted)]">
         <ShieldQuestion size={12} aria-hidden="true" />
         GFW 未检测
       </span>
-    </AntTooltip>
+    </Tooltip>
   );
 }
 
@@ -176,11 +170,19 @@ export default function ServerDetailPage({
 }) {
   const { id } = use(params);
   const router = useRouter();
-  const { message, modal } = App.useApp();
+  const confirm = useConfirm();
   const { isMobile } = useIsMobile();
   const qc = useQueryClient();
   const [restoreModalOpen, setRestoreModalOpen] = useState(false);
-  const [restoreForm] = Form.useForm();
+  const [restoreAuthType, setRestoreAuthType] = useState<'PASSWORD' | 'KEY'>('PASSWORD');
+  const [restoreAuth, setRestoreAuth] = useState('');
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+
+  const resetRestoreForm = useCallback(() => {
+    setRestoreAuthType('PASSWORD');
+    setRestoreAuth('');
+    setRestoreError(null);
+  }, []);
 
   const updateTagsMutation = useMutation({
     mutationFn: (tags: string[]) => serversApi.update(id, { tags }),
@@ -190,35 +192,44 @@ export default function ServerDetailPage({
   const destroyCredentialsMutation = useMutation({
     mutationFn: () => serversApi.destroyCredentials(id),
     onSuccess: () => {
-      message.success('SSH 凭证已销毁');
+      toast.success('SSH 凭证已销毁');
       qc.invalidateQueries({ queryKey: ['server', id] });
     },
-    onError: () => message.error('销毁凭证失败'),
+    onError: () => toast.error('销毁凭证失败'),
   });
 
   const restoreCredentialsMutation = useMutation({
     mutationFn: (data: { sshAuth: string; sshAuthType: 'PASSWORD' | 'KEY' }) =>
       serversApi.restoreCredentials(id, data),
     onSuccess: () => {
-      message.success('SSH 凭证已恢复');
+      toast.success('SSH 凭证已恢复');
       qc.invalidateQueries({ queryKey: ['server', id] });
       setRestoreModalOpen(false);
-      restoreForm.resetFields();
+      resetRestoreForm();
     },
-    onError: () => message.error('恢复凭证失败'),
+    onError: () => toast.error('恢复凭证失败'),
   });
 
+  const handleRestoreSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!restoreAuth.trim()) {
+      setRestoreError('请输入凭证内容');
+      return;
+    }
+    setRestoreError(null);
+    restoreCredentialsMutation.mutate({ sshAuth: restoreAuth, sshAuthType: restoreAuthType });
+  };
+
   const handleDestroyCredentials = useCallback(() => {
-    modal.confirm({
+    void confirm({
       title: '确认销毁 SSH 凭证？',
-      icon: <AlertCircle size={18} style={{ color: statusColors.error }} />,
       content: '销毁后将无法通过面板进行部署、删除等需要 SSH 连接的管理操作。此操作可通过"恢复凭证"撤销。',
-      okText: '确认销毁',
-      okType: 'danger',
+      confirmText: '确认销毁',
       cancelText: '取消',
-      onOk: () => destroyCredentialsMutation.mutateAsync(),
+      danger: true,
+      onConfirm: () => destroyCredentialsMutation.mutateAsync(),
     });
-  }, [modal, destroyCredentialsMutation]);
+  }, [confirm, destroyCredentialsMutation]);
 
   const { data: server, isLoading: serverLoading, isError: serverError } = useQuery({
     queryKey: ['server', id],
@@ -282,85 +293,116 @@ export default function ServerDetailPage({
       ? `${chartData[0].time} – ${chartData[chartData.length - 1].time}`
       : null;
 
-  const allNodeColumns: ColumnType<Node>[] = [
-    { title: '名称', dataIndex: 'name' },
-    { title: '协议', dataIndex: 'protocol' },
-    { title: '实现', dataIndex: 'implementation', render: (v) => v ?? '—' },
+  const allNodeColumns: ColumnDef<Node, unknown>[] = [
+    { id: 'name', accessorKey: 'name', header: '名称' },
+    { id: 'protocol', accessorKey: 'protocol', header: '协议' },
     {
-      title: '端口',
-      dataIndex: 'listenPort',
-      align: 'right',
-      render: (v: number) => <span className="font-mono tabular-nums">{v}</span>,
+      id: 'implementation',
+      accessorKey: 'implementation',
+      header: '实现',
+      cell: ({ row }) => row.original.implementation ?? '—',
     },
     {
-      title: '来源',
-      dataIndex: 'source',
-      render: (v: string) => (
-        <Tag color={v === 'AUTO' ? 'blue' : 'default'}>{v === 'AUTO' ? '自动' : '手动'}</Tag>
+      id: 'listenPort',
+      accessorKey: 'listenPort',
+      header: '端口',
+      meta: { align: 'right' } satisfies DataTableColumnMeta,
+      cell: ({ row }) => <span className="font-mono tabular-nums">{row.original.listenPort}</span>,
+    },
+    {
+      id: 'source',
+      accessorKey: 'source',
+      header: '来源',
+      cell: ({ row }) => (
+        <Badge variant={row.original.source === 'AUTO' ? 'accent' : 'neutral'}>
+          {row.original.source === 'AUTO' ? '自动' : '手动'}
+        </Badge>
       ),
     },
     {
-      title: '状态',
-      dataIndex: 'status',
-      render: (v: string) => <StatusTag status={v} />,
+      id: 'status',
+      accessorKey: 'status',
+      header: '状态',
+      cell: ({ row }) => <StatusTag status={row.original.status} />,
     },
     {
-      title: '上传',
-      dataIndex: 'trafficUpBytes',
-      align: 'right',
-      render: (v: number) => <span className="font-mono tabular-nums">{formatBytes(v)}</span>,
+      id: 'trafficUpBytes',
+      accessorKey: 'trafficUpBytes',
+      header: '上传',
+      meta: { align: 'right' } satisfies DataTableColumnMeta,
+      cell: ({ row }) => (
+        <span className="font-mono tabular-nums">{formatBytes(row.original.trafficUpBytes)}</span>
+      ),
     },
     {
-      title: '下载',
-      dataIndex: 'trafficDownBytes',
-      align: 'right',
-      render: (v: number) => <span className="font-mono tabular-nums">{formatBytes(v)}</span>,
+      id: 'trafficDownBytes',
+      accessorKey: 'trafficDownBytes',
+      header: '下载',
+      meta: { align: 'right' } satisfies DataTableColumnMeta,
+      cell: ({ row }) => (
+        <span className="font-mono tabular-nums">{formatBytes(row.original.trafficDownBytes)}</span>
+      ),
     },
     {
-      title: '创建时间',
-      dataIndex: 'createdAt',
-      render: (v: string) => (
+      id: 'createdAt',
+      accessorKey: 'createdAt',
+      header: '创建时间',
+      cell: ({ row }) => (
         <span className="font-mono text-[12px] tabular-nums text-[var(--np-text-secondary)]">
-          {dayjs(v).format('YYYY-MM-DD HH:mm')}
+          {dayjs(row.original.createdAt).format('YYYY-MM-DD HH:mm')}
         </span>
       ),
     },
   ];
   const NODE_MOBILE_KEEP = new Set(['名称', '端口', '状态']);
   const nodeColumns = isMobile
-    ? allNodeColumns.filter((c) => NODE_MOBILE_KEEP.has(c.title as string))
+    ? allNodeColumns.filter((c) => NODE_MOBILE_KEEP.has(c.header as string))
     : allNodeColumns;
 
-  const allLogColumns: ColumnType<OperationLogEntry>[] = [
-    { title: '操作', dataIndex: 'operation', width: 120 },
+  const allLogColumns: ColumnDef<OperationLogEntry, unknown>[] = [
     {
-      title: '结果',
-      dataIndex: 'success',
-      width: 90,
-      render: (v: boolean) => <StatusDotLabel tone={v ? 'online' : 'error'} label={v ? '成功' : '失败'} />,
+      id: 'operation',
+      accessorKey: 'operation',
+      header: '操作',
+      meta: { width: 120 } satisfies DataTableColumnMeta,
     },
     {
-      title: '耗时',
-      dataIndex: 'durationMs',
-      width: 90,
-      align: 'right',
-      render: (v: number | null) => (
-        <span className="font-mono tabular-nums">{v != null ? `${v} ms` : '—'}</span>
+      id: 'success',
+      accessorKey: 'success',
+      header: '结果',
+      meta: { width: 90 } satisfies DataTableColumnMeta,
+      cell: ({ row }) => (
+        <StatusDotLabel
+          tone={row.original.success ? 'online' : 'error'}
+          label={row.original.success ? '成功' : '失败'}
+        />
       ),
     },
     {
-      title: '时间',
-      dataIndex: 'createdAt',
-      render: (v: string) => (
+      id: 'durationMs',
+      accessorKey: 'durationMs',
+      header: '耗时',
+      meta: { width: 90, align: 'right' } satisfies DataTableColumnMeta,
+      cell: ({ row }) => (
+        <span className="font-mono tabular-nums">
+          {row.original.durationMs != null ? `${row.original.durationMs} ms` : '—'}
+        </span>
+      ),
+    },
+    {
+      id: 'createdAt',
+      accessorKey: 'createdAt',
+      header: '时间',
+      cell: ({ row }) => (
         <span className="font-mono text-[12px] tabular-nums text-[var(--np-text-secondary)]">
-          {dayjs(v).format('YYYY-MM-DD HH:mm:ss')}
+          {dayjs(row.original.createdAt).format('YYYY-MM-DD HH:mm:ss')}
         </span>
       ),
     },
   ];
   const LOG_MOBILE_KEEP = new Set(['操作', '结果', '时间']);
   const logColumns = isMobile
-    ? allLogColumns.filter((c) => LOG_MOBILE_KEEP.has(c.title as string))
+    ? allLogColumns.filter((c) => LOG_MOBILE_KEEP.has(c.header as string))
     : allLogColumns;
 
   if (serverLoading) {
@@ -407,9 +449,9 @@ export default function ServerDetailPage({
                       aria-hidden="true"
                     />
                   )}
-                  <Title level={4} style={{ margin: 0 }} ellipsis>
+                  <h1 className="m-0 truncate text-[18px] font-semibold leading-snug text-[var(--np-text-primary)]">
                     {server.name}
-                  </Title>
+                  </h1>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <span className="font-mono text-[12px] tabular-nums text-[var(--np-text-secondary)]">
@@ -503,130 +545,162 @@ export default function ServerDetailPage({
       </div>
 
       {/* 基础信息 + SSH 配置 */}
-      <Row gutter={[16, 16]}>
-        <Col xs={24} md={12}>
-          <AppCard title="基础信息" size="small" style={{ height: '100%' }}>
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="IP 地址">
-                <span className="font-mono tabular-nums">{server.ip}</span>
-              </Descriptions.Item>
-              <Descriptions.Item label="区域">{server.region || '—'}</Descriptions.Item>
-              <Descriptions.Item label="提供商">{server.provider || '—'}</Descriptions.Item>
-              <Descriptions.Item label="标签">
-                {server.tags.length > 0 || (server.autoTags ?? []).length > 0 ? (
-                  <ServerTagList
-                    tags={server.tags}
-                    autoTags={server.autoTags ?? []}
-                    onRename={(oldName, newName) => {
-                      const newTags = server.tags.map((t) => (t === oldName ? newName : t));
-                      updateTagsMutation.mutate(newTags);
-                    }}
-                    onDelete={(name) => {
-                      updateTagsMutation.mutate(server.tags.filter((t) => t !== name));
-                    }}
-                  />
-                ) : (
-                  '—'
-                )}
-              </Descriptions.Item>
-              {server.notes && <Descriptions.Item label="备注">{server.notes}</Descriptions.Item>}
-              <Descriptions.Item label="创建时间">
-                <span className="font-mono tabular-nums">
-                  {dayjs(server.createdAt).format('YYYY-MM-DD HH:mm')}
-                </span>
-              </Descriptions.Item>
-            </Descriptions>
-          </AppCard>
-        </Col>
-        <Col xs={24} md={12}>
-          <AppCard title="SSH 配置" size="small" style={{ height: '100%' }}>
-            {server.credentialsDestroyed && (
-              <Alert
-                type="warning"
-                showIcon
-                message="SSH 凭证已销毁，部署、删除等管理操作不可用"
-                style={{ marginBottom: 12 }}
-              />
-            )}
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="SSH 端口">
-                <span className="font-mono tabular-nums">{server.sshPort}</span>
-              </Descriptions.Item>
-              <Descriptions.Item label="SSH 用户">
-                <span className="font-mono">{server.sshUser}</span>
-              </Descriptions.Item>
-              <Descriptions.Item label="认证方式">
-                <Tag>{server.sshAuthType === 'KEY' ? '私钥' : '密码'}</Tag>
-              </Descriptions.Item>
-            </Descriptions>
-            <div className="mt-3">
-              {server.credentialsDestroyed ? (
-                <Button type="primary" onClick={() => setRestoreModalOpen(true)}>
-                  恢复凭证
-                </Button>
-              ) : (
-                <Button
-                  danger
-                  loading={destroyCredentialsMutation.isPending}
-                  onClick={handleDestroyCredentials}
-                >
-                  销毁凭证
-                </Button>
-              )}
-            </div>
-          </AppCard>
-          <Modal
-            title="恢复 SSH 凭证"
-            open={restoreModalOpen}
-            onCancel={() => {
-              setRestoreModalOpen(false);
-              restoreForm.resetFields();
-            }}
-            onOk={() => restoreForm.submit()}
-            confirmLoading={restoreCredentialsMutation.isPending}
-            okText="确认恢复"
-            cancelText="取消"
-          >
-            <Form
-              form={restoreForm}
-              layout="vertical"
-              initialValues={{ sshAuthType: 'PASSWORD' }}
-              onFinish={(values) => restoreCredentialsMutation.mutate(values)}
-            >
-              <Form.Item
-                name="sshAuthType"
-                label="认证方式"
-                rules={[{ required: true, message: '请选择认证方式' }]}
-              >
-                <Select
-                  options={[
-                    { value: 'PASSWORD', label: '密码' },
-                    { value: 'KEY', label: '私钥' },
-                  ]}
-                />
-              </Form.Item>
-              <Form.Item noStyle shouldUpdate={(prev, cur) => prev.sshAuthType !== cur.sshAuthType}>
-                {({ getFieldValue }) => (
-                  <Form.Item
-                    name="sshAuth"
-                    label={getFieldValue('sshAuthType') === 'KEY' ? 'SSH 私钥' : 'SSH 密码'}
-                    rules={[{ required: true, message: '请输入凭证内容' }]}
-                  >
-                    <Input.TextArea
-                      rows={getFieldValue('sshAuthType') === 'KEY' ? 6 : 2}
-                      placeholder={
-                        getFieldValue('sshAuthType') === 'KEY'
-                          ? '请粘贴 SSH 私钥内容（-----BEGIN ... KEY-----）'
-                          : '请输入 SSH 密码'
-                      }
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <AppCard title="基础信息" size="small" className="h-full">
+          <Descriptions
+            items={[
+              {
+                key: 'ip',
+                label: 'IP 地址',
+                value: <span className="font-mono tabular-nums">{server.ip}</span>,
+              },
+              { key: 'region', label: '区域', value: server.region || '—' },
+              { key: 'provider', label: '提供商', value: server.provider || '—' },
+              {
+                key: 'tags',
+                label: '标签',
+                value:
+                  server.tags.length > 0 || (server.autoTags ?? []).length > 0 ? (
+                    <ServerTagList
+                      tags={server.tags}
+                      autoTags={server.autoTags ?? []}
+                      onRename={(oldName, newName) => {
+                        const newTags = server.tags.map((t) => (t === oldName ? newName : t));
+                        updateTagsMutation.mutate(newTags);
+                      }}
+                      onDelete={(name) => {
+                        updateTagsMutation.mutate(server.tags.filter((t) => t !== name));
+                      }}
                     />
-                  </Form.Item>
-                )}
-              </Form.Item>
-            </Form>
-          </Modal>
-        </Col>
-      </Row>
+                  ) : (
+                    '—'
+                  ),
+              },
+              ...(server.notes ? [{ key: 'notes', label: '备注', value: server.notes }] : []),
+              {
+                key: 'createdAt',
+                label: '创建时间',
+                value: (
+                  <span className="font-mono tabular-nums">
+                    {dayjs(server.createdAt).format('YYYY-MM-DD HH:mm')}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        </AppCard>
+        <AppCard title="SSH 配置" size="small" className="h-full">
+          {server.credentialsDestroyed && (
+            <Alert
+              variant="warning"
+              showIcon
+              className="mb-3"
+              title="SSH 凭证已销毁，部署、删除等管理操作不可用"
+            />
+          )}
+          <Descriptions
+            items={[
+              {
+                key: 'sshPort',
+                label: 'SSH 端口',
+                value: <span className="font-mono tabular-nums">{server.sshPort}</span>,
+              },
+              {
+                key: 'sshUser',
+                label: 'SSH 用户',
+                value: <span className="font-mono">{server.sshUser}</span>,
+              },
+              {
+                key: 'sshAuthType',
+                label: '认证方式',
+                value: <Badge>{server.sshAuthType === 'KEY' ? '私钥' : '密码'}</Badge>,
+              },
+            ]}
+          />
+          <div className="mt-3">
+            {server.credentialsDestroyed ? (
+              <Button variant="primary" onClick={() => setRestoreModalOpen(true)}>
+                恢复凭证
+              </Button>
+            ) : (
+              <Button
+                variant="dangerOutline"
+                loading={destroyCredentialsMutation.isPending}
+                onClick={handleDestroyCredentials}
+              >
+                销毁凭证
+              </Button>
+            )}
+          </div>
+        </AppCard>
+      </div>
+
+      <Dialog
+        title="恢复 SSH 凭证"
+        open={restoreModalOpen}
+        onClose={() => {
+          setRestoreModalOpen(false);
+          resetRestoreForm();
+        }}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setRestoreModalOpen(false);
+                resetRestoreForm();
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              loading={restoreCredentialsMutation.isPending}
+              onClick={() => handleRestoreSubmit()}
+            >
+              确认恢复
+            </Button>
+          </>
+        }
+      >
+        <form id="restore-credentials-form" onSubmit={handleRestoreSubmit} className="flex flex-col gap-4">
+          <Field label="认证方式" htmlFor="restore-ssh-auth-type" required>
+            <Select
+              id="restore-ssh-auth-type"
+              ariaLabel="认证方式"
+              value={restoreAuthType}
+              onValueChange={(v) => {
+                if (v === 'PASSWORD' || v === 'KEY') setRestoreAuthType(v);
+              }}
+              options={[
+                { value: 'PASSWORD', label: '密码' },
+                { value: 'KEY', label: '私钥' },
+              ]}
+            />
+          </Field>
+          <Field
+            label={restoreAuthType === 'KEY' ? 'SSH 私钥' : 'SSH 密码'}
+            htmlFor="restore-ssh-auth"
+            required
+            error={restoreError}
+          >
+            <Textarea
+              id="restore-ssh-auth"
+              rows={restoreAuthType === 'KEY' ? 6 : 2}
+              value={restoreAuth}
+              onChange={(e) => {
+                setRestoreAuth(e.target.value);
+                if (restoreError) setRestoreError(null);
+              }}
+              placeholder={
+                restoreAuthType === 'KEY'
+                  ? '请粘贴 SSH 私钥内容（-----BEGIN ... KEY-----）'
+                  : '请输入 SSH 密码'
+              }
+            />
+          </Field>
+        </form>
+      </Dialog>
 
       <HardwareInfoCard server={server} refreshError={serverError} />
 
@@ -636,10 +710,12 @@ export default function ServerDetailPage({
         size="small"
         extra={
           <Select
-            aria-label="指标时间范围"
+            ariaLabel="指标时间范围"
             value={metricRange}
-            onChange={setMetricRange}
-            style={{ minWidth: 120 }}
+            onValueChange={(v) => {
+              if (v) setMetricRange(v as MetricRange);
+            }}
+            className="w-[128px]"
             options={[
               { value: 'latest', label: '最近 60 点' },
               { value: '1h', label: '最近 1 小时' },
@@ -652,14 +728,17 @@ export default function ServerDetailPage({
         }
       >
         {metricRange !== 'latest' && (
-          <Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 12 }}>
+          <p className="m-0 mb-2 text-[12px] text-[var(--np-text-muted)]">
             按时间桶展示已收到样本的平均值；缺失时段不补零。
-          </Text>
+          </p>
         )}
         {metricsError ? (
-          <Alert type="error" message="监控数据加载失败" />
+          <Alert variant="error" title="监控数据加载失败" />
         ) : metricsLoading ? (
-          <Skeleton active />
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-4 w-1/3" />
+            <Skeleton className="h-[220px] w-full" />
+          </div>
         ) : chartData.length === 0 ? (
           <EmptyState title="暂无监控数据" />
         ) : (
@@ -675,33 +754,47 @@ export default function ServerDetailPage({
         title={`节点列表（${nodes.length}）`}
         size="small"
         extra={
-          <Button size="small" onClick={() => router.push('/nodes')}>
+          <Button size="sm" onClick={() => router.push('/nodes')}>
             前往节点管理
           </Button>
         }
       >
-        <Table
-          rowKey="id"
-          size="middle"
-          loading={nodesLoading}
-          dataSource={nodes}
-          columns={nodeColumns}
-          scroll={{ x: 'max-content' }}
-          pagination={{ pageSize: 10, showTotal: (t) => `共 ${t} 条` }}
-        />
+        {nodesLoading ? (
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        ) : (
+          <DataTable<Node>
+            data={nodes}
+            columns={nodeColumns}
+            getRowId={(n) => n.id}
+            pageSize={10}
+            stickyRightCol={false}
+            ariaLabel="节点列表"
+          />
+        )}
       </AppCard>
 
       {/* 操作日志 */}
       <AppCard title={`操作日志（${logs.length}）`} size="small">
-        <Table
-          rowKey="id"
-          size="middle"
-          loading={logsLoading}
-          dataSource={logs}
-          columns={logColumns}
-          scroll={{ x: 'max-content' }}
-          pagination={{ pageSize: 10, showTotal: (t) => `共 ${t} 条` }}
-        />
+        {logsLoading ? (
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        ) : (
+          <DataTable<OperationLogEntry>
+            data={logs}
+            columns={logColumns}
+            getRowId={(l) => l.id}
+            pageSize={10}
+            stickyRightCol={false}
+            ariaLabel="操作日志"
+          />
+        )}
       </AppCard>
     </div>
   );

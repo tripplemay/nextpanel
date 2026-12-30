@@ -1,66 +1,88 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import {
-  App,
-  Button,
-  Collapse,
-  Empty,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  Popconfirm,
-  Select,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined } from '@ant-design/icons';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { useForm, Controller } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import type { ColumnDef } from '@tanstack/react-table';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { recommendsApi } from '@/lib/api';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import type { ServerRecommend, ServerRecommendCategory } from '@/types/api';
 import PageHeader from '@/components/common/PageHeader';
-import AppCard from '@/components/common/AppCard';
-import { TableSkeleton } from '@/components/common/skeletons';
 import EmptyState from '@/components/common/EmptyState';
-import type { ServerRecommendCategory, ServerRecommend } from '@/types/api';
-import type { ColumnType } from 'antd/es/table';
+import { TableSkeleton } from '@/components/common/skeletons';
+import { Button } from '@/components/ui/button';
+import { Input, NumberInput } from '@/components/ui/input';
+import { Field } from '@/components/ui/field';
+import { Dialog } from '@/components/ui/dialog';
+import { Accordion } from '@/components/ui/disclosure';
+import { Select, MultiSelect } from '@/components/ui/select';
+import { Badge, Empty } from '@/components/ui/display';
+import { DataTable, type DataTableColumnMeta } from '@/components/ui/data-table';
+import { useConfirm } from '@/components/ui/confirm';
 
 const COLOR_OPTIONS = [
-  { value: '#722ed1', label: '紫色' },
-  { value: '#1677ff', label: '蓝色' },
-  { value: '#52c41a', label: '绿色' },
-  { value: '#fa8c16', label: '橙色' },
-  { value: '#eb2f96', label: '粉色' },
-  { value: '#13c2c2', label: '青色' },
-  { value: '#f5222d', label: '红色' },
-  { value: '#faad14', label: '金色' },
+  { value: 'var(--chart-4)', label: '紫罗兰' },
+  { value: 'var(--np-accent)', label: '钴蓝' },
+  { value: 'var(--np-status-online)', label: '翡翠绿' },
+  { value: 'var(--np-status-warn)', label: '琥珀' },
+  { value: 'var(--chart-2)', label: '青绿' },
+  { value: 'var(--np-status-info)', label: '天青' },
+  { value: 'var(--np-status-error)', label: '绯红' },
+  { value: 'var(--chart-3)', label: '暖金' },
 ];
 
+const catSchema = z.object({
+  name: z.string().trim().min(1, '请输入分类名称'),
+  description: z.string().optional(),
+  color: z.string().optional(),
+  featuredId: z.string().optional(),
+  sortOrder: z.number().int().min(0, '排序不能小于 0'),
+});
+
+const recSchema = z.object({
+  link: z.string().trim().min(1, '请输入链接'),
+  categoryIds: z.array(z.string()).min(1, '请选择分类'),
+  name: z.string().trim().min(1, '请输入服务商名称'),
+  price: z.string().trim().min(1, '请输入价格'),
+  regions: z.array(z.string()).min(1, '请选择或输入地区'),
+  sortOrder: z.number().int().min(0, '排序不能小于 0'),
+});
+
+type CatFormValues = z.infer<typeof catSchema>;
+type RecFormValues = z.infer<typeof recSchema>;
+
 export default function RecommendsManagePage() {
-  const { message } = App.useApp();
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const { isMobile } = useIsMobile();
 
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<ServerRecommendCategory | null>(null);
-  const [catForm] = Form.useForm();
 
   const [recModalOpen, setRecModalOpen] = useState(false);
   const [editingRec, setEditingRec] = useState<ServerRecommend | null>(null);
-  const [recForm] = Form.useForm();
   const [extracting, setExtracting] = useState(false);
-
-  // Track collapsed IDs (all expanded by default)
   const [collapsedIds, setCollapsedIds] = useState<string[]>([]);
+
+  const catForm = useForm<CatFormValues>({
+    resolver: zodResolver(catSchema),
+    defaultValues: { name: '', description: '', color: '', featuredId: '', sortOrder: 0 },
+  });
+
+  const recForm = useForm<RecFormValues>({
+    resolver: zodResolver(recSchema),
+    defaultValues: { link: '', categoryIds: [], name: '', price: '', regions: [], sortOrder: 0 },
+  });
 
   const { data, isLoading } = useQuery({
     queryKey: ['recommends'],
     queryFn: () => recommendsApi.list().then((r) => r.data),
   });
-  const categories = data ?? [];
+  const categories = useMemo(() => data ?? [], [data]);
 
   const activeKeys = useMemo(
     () => categories.map((c) => c.id).filter((id) => !collapsedIds.includes(id)),
@@ -69,132 +91,172 @@ export default function RecommendsManagePage() {
 
   // ── Category mutations ──
   const createCatMutation = useMutation({
-    mutationFn: (data: { name: string; description?: string; sortOrder?: number; color?: string; featuredId?: string }) =>
-      recommendsApi.createCategory(data),
+    mutationFn: (payload: {
+      name: string;
+      description?: string;
+      sortOrder?: number;
+      color?: string;
+      featuredId?: string;
+    }) => recommendsApi.createCategory(payload),
     onSuccess: () => {
-      message.success('分类已创建');
-      qc.invalidateQueries({ queryKey: ['recommends'] });
+      toast.success('分类已创建');
+      void qc.invalidateQueries({ queryKey: ['recommends'] });
       setCatModalOpen(false);
-      catForm.resetFields();
+      catForm.reset();
     },
-    onError: () => message.error('创建失败'),
+    onError: () => toast.error('创建失败'),
   });
 
   const updateCatMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { name?: string; description?: string; sortOrder?: number; color?: string; featuredId?: string } }) =>
-      recommendsApi.updateCategory(id, data),
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: {
+        name?: string;
+        description?: string;
+        sortOrder?: number;
+        color?: string;
+        featuredId?: string;
+      };
+    }) => recommendsApi.updateCategory(id, payload),
     onSuccess: () => {
-      message.success('分类已更新');
-      qc.invalidateQueries({ queryKey: ['recommends'] });
+      toast.success('分类已更新');
+      void qc.invalidateQueries({ queryKey: ['recommends'] });
       setCatModalOpen(false);
       setEditingCat(null);
-      catForm.resetFields();
+      catForm.reset();
     },
-    onError: () => message.error('更新失败'),
+    onError: () => toast.error('更新失败'),
   });
 
   const removeCatMutation = useMutation({
     mutationFn: (id: string) => recommendsApi.removeCategory(id),
     onSuccess: () => {
-      message.success('分类已删除');
-      qc.invalidateQueries({ queryKey: ['recommends'] });
+      toast.success('分类已删除');
+      void qc.invalidateQueries({ queryKey: ['recommends'] });
     },
-    onError: () => message.error('删除失败'),
+    onError: () => toast.error('删除失败'),
   });
 
   // ── Recommend mutations ──
   const createRecMutation = useMutation({
-    mutationFn: (data: { categoryIds: string[]; name: string; price: string; regions: string[]; link: string; sortOrder?: number }) =>
-      recommendsApi.create(data),
+    mutationFn: (payload: {
+      categoryIds: string[];
+      name: string;
+      price: string;
+      regions: string[];
+      link: string;
+      sortOrder?: number;
+    }) => recommendsApi.create(payload),
     onSuccess: () => {
-      message.success('服务商已创建');
-      qc.invalidateQueries({ queryKey: ['recommends'] });
+      toast.success('服务商已创建');
+      void qc.invalidateQueries({ queryKey: ['recommends'] });
       setRecModalOpen(false);
-      recForm.resetFields();
+      recForm.reset();
     },
-    onError: () => message.error('创建失败'),
+    onError: () => toast.error('创建失败'),
   });
 
   const updateRecMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { name?: string; price?: string; regions?: string[]; link?: string; categoryIds?: string[]; sortOrder?: number } }) =>
-      recommendsApi.update(id, data),
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: {
+        name?: string;
+        price?: string;
+        regions?: string[];
+        link?: string;
+        categoryIds?: string[];
+        sortOrder?: number;
+      };
+    }) => recommendsApi.update(id, payload),
     onSuccess: () => {
-      message.success('服务商已更新');
-      qc.invalidateQueries({ queryKey: ['recommends'] });
+      toast.success('服务商已更新');
+      void qc.invalidateQueries({ queryKey: ['recommends'] });
       setRecModalOpen(false);
       setEditingRec(null);
-      recForm.resetFields();
+      recForm.reset();
     },
-    onError: () => message.error('更新失败'),
+    onError: () => toast.error('更新失败'),
   });
 
   const removeRecMutation = useMutation({
     mutationFn: (id: string) => recommendsApi.remove(id),
     onSuccess: () => {
-      message.success('服务商已删除');
-      qc.invalidateQueries({ queryKey: ['recommends'] });
+      toast.success('服务商已删除');
+      void qc.invalidateQueries({ queryKey: ['recommends'] });
     },
-    onError: () => message.error('删除失败'),
+    onError: () => toast.error('删除失败'),
   });
 
-  // ── Extract ──
   async function handleExtract() {
-    const url = recForm.getFieldValue('link');
+    const url = recForm.getValues('link').trim();
     if (!url) {
-      message.warning('请先输入链接');
+      toast.warning('请先输入链接');
       return;
     }
     setExtracting(true);
     try {
       const res = await recommendsApi.extract(url);
       const result = res.data;
-      recForm.setFieldsValue({
-        name: result.name,
-        price: result.price,
-        regions: result.regions,
-      });
-      message.success('识别成功');
-    } catch (err: any) {
-      const msg = err?.response?.data?.message;
-      message.error(typeof msg === 'string' ? msg : '自动识别失败，请手动填写');
+      recForm.setValue('name', result.name, { shouldValidate: true });
+      recForm.setValue('price', result.price, { shouldValidate: true });
+      recForm.setValue('regions', result.regions, { shouldValidate: true });
+      toast.success('识别成功');
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(typeof msg === 'string' ? msg : '自动识别失败，请手动填写');
     } finally {
       setExtracting(false);
     }
   }
 
-  // ── Category handlers ──
   function openAddCat() {
     setEditingCat(null);
-    catForm.resetFields();
+    catForm.reset({ name: '', description: '', color: '', featuredId: '', sortOrder: 0 });
     setCatModalOpen(true);
   }
 
   function openEditCat(cat: ServerRecommendCategory) {
     setEditingCat(cat);
-    catForm.setFieldsValue({ name: cat.name, description: cat.description ?? '', sortOrder: cat.sortOrder, color: cat.color ?? undefined, featuredId: cat.featuredId ?? undefined });
+    catForm.reset({
+      name: cat.name,
+      description: cat.description ?? '',
+      sortOrder: cat.sortOrder,
+      color: cat.color ?? '',
+      featuredId: cat.featuredId ?? '',
+    });
     setCatModalOpen(true);
   }
 
-  function handleCatOk() {
-    catForm.validateFields().then((values) => {
-      if (editingCat) {
-        updateCatMutation.mutate({ id: editingCat.id, data: values });
-      } else {
-        createCatMutation.mutate(values);
-      }
-    });
+  function submitCat(values: CatFormValues) {
+    const payload = {
+      name: values.name,
+      description: values.description || undefined,
+      sortOrder: values.sortOrder,
+      color: values.color || undefined,
+      featuredId: values.featuredId || undefined,
+    };
+    if (editingCat) {
+      updateCatMutation.mutate({ id: editingCat.id, payload });
+    } else {
+      createCatMutation.mutate(payload);
+    }
   }
 
-  // ── Recommend handlers ──
   function openAddRec() {
     setEditingRec(null);
-    recForm.resetFields();
+    recForm.reset({ link: '', categoryIds: [], name: '', price: '', regions: [], sortOrder: 0 });
     setRecModalOpen(true);
   }
 
   function openEditRec(rec: ServerRecommend) {
     setEditingRec(rec);
-    recForm.setFieldsValue({
+    recForm.reset({
       categoryIds: rec.categories?.map((c) => c.category.id) ?? [],
       name: rec.name,
       price: rec.price,
@@ -205,234 +267,523 @@ export default function RecommendsManagePage() {
     setRecModalOpen(true);
   }
 
-  function handleRecOk() {
-    recForm.validateFields().then((values) => {
-      if (editingRec) {
-        updateRecMutation.mutate({ id: editingRec.id, data: values });
-      } else {
-        createRecMutation.mutate(values);
-      }
-    });
+  function submitRec(values: RecFormValues) {
+    if (editingRec) {
+      updateRecMutation.mutate({ id: editingRec.id, payload: values });
+    } else {
+      createRecMutation.mutate(values);
+    }
   }
 
-  // ── Recommend table columns ──
-  const recColumns: ColumnType<ServerRecommend>[] = useMemo(() => {
-    const cols: ColumnType<ServerRecommend>[] = [
-      { title: '名称', dataIndex: 'name', ellipsis: true },
-      { title: '价格', dataIndex: 'price', width: 140 },
+  const recColumns = useMemo<ColumnDef<ServerRecommend, unknown>[]>(() => {
+    const cols: ColumnDef<ServerRecommend, unknown>[] = [
+      {
+        id: 'name',
+        header: '名称',
+        cell: ({ row }) => (
+          <span className="font-medium text-[var(--np-text-primary)]">{row.original.name}</span>
+        ),
+      },
+      {
+        id: 'price',
+        header: '价格',
+        meta: { width: 130 } satisfies DataTableColumnMeta,
+        cell: ({ row }) => (
+          <span className="font-mono text-[12.5px] tabular-nums">{row.original.price}</span>
+        ),
+      },
     ];
 
     if (!isMobile) {
-      cols.push({
-        title: '地区',
-        dataIndex: 'regions',
-        render: (regions: string[]) =>
-          regions?.map((r) => (
-            <Tag key={r} color="blue" style={{ marginBottom: 2 }}>
-              {r}
-            </Tag>
-          )),
-      });
-      cols.push({
-        title: '链接',
-        dataIndex: 'link',
-        ellipsis: true,
-        render: (v: string) => (
-          <a href={v} target="_blank" rel="noopener noreferrer">
-            {v}
-          </a>
-        ),
-      });
-      cols.push({ title: '排序', dataIndex: 'sortOrder', width: 80 });
+      cols.push(
+        {
+          id: 'regions',
+          header: '地区',
+          cell: ({ row }) => (
+            <div className="flex flex-wrap gap-1">
+              {row.original.regions?.map((r) => (
+                <Badge key={r} variant="neutral">
+                  {r}
+                </Badge>
+              ))}
+            </div>
+          ),
+        },
+        {
+          id: 'link',
+          header: '链接',
+          cell: ({ row }) => (
+            <a
+              href={row.original.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block max-w-[220px] truncate text-[var(--np-accent)] hover:underline"
+            >
+              {row.original.link}
+            </a>
+          ),
+        },
+        {
+          id: 'sortOrder',
+          header: '排序',
+          meta: { width: 72, align: 'right' } satisfies DataTableColumnMeta,
+          cell: ({ row }) => (
+            <span className="font-mono text-[12px] text-[var(--np-text-secondary)] tabular-nums">
+              {row.original.sortOrder}
+            </span>
+          ),
+        },
+      );
     }
 
     cols.push({
-      title: '操作',
-      width: 100,
-      render: (_: unknown, record: ServerRecommend) => (
-        <Space size={4}>
-          <Button size="small" icon={<EditOutlined />} onClick={() => openEditRec(record)} />
-          <Popconfirm
-            title="确认删除该服务商？"
-            onConfirm={() => removeRecMutation.mutate(record.id)}
-            okText="删除"
-            okType="danger"
-            cancelText="取消"
+      id: 'actions',
+      header: '操作',
+      meta: { width: 92, align: 'right', sticky: 'right' } satisfies DataTableColumnMeta,
+      cell: ({ row }) => (
+        <div className="inline-flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="iconSm"
+            aria-label={`编辑 ${row.original.name}`}
+            onClick={() => openEditRec(row.original)}
           >
-            <Button size="small" danger icon={<DeleteOutlined />} />
-          </Popconfirm>
-        </Space>
+            <Pencil className="size-3.5" aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="iconSm"
+            aria-label={`删除 ${row.original.name}`}
+            onClick={() => {
+              void confirm({
+                title: '确认删除该服务商？',
+                description: `将从所有分类中移除「${row.original.name}」。`,
+                confirmText: '删除',
+                cancelText: '取消',
+                danger: true,
+                onConfirm: () => removeRecMutation.mutateAsync(row.original.id),
+              });
+            }}
+            className="text-[var(--np-status-error)] hover:bg-[var(--np-heat-timeout)] hover:text-[var(--np-status-error)]"
+          >
+            <Trash2 className="size-3.5" aria-hidden="true" />
+          </Button>
+        </div>
       ),
     });
 
     return cols;
-
   }, [isMobile]);
 
-  const collapseItems = categories.map((cat) => {
+  const accordionItems = categories.map((cat) => {
     const recommends = cat.recommends.map((r) => r.recommend);
     return {
       key: cat.id,
       label: (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
-          <span style={{ fontWeight: 500 }}>{cat.name}</span>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {cat.color && (
+            <span
+              aria-hidden="true"
+              className="size-2.5 shrink-0 rounded-full border border-[var(--np-border-subtle)]"
+              style={{ background: cat.color }}
+            />
+          )}
+          <span className="truncate font-semibold text-[var(--np-text-primary)]">{cat.name}</span>
+          <span className="shrink-0 text-[12px] font-normal text-[var(--np-text-muted)] tabular-nums">
             {recommends.length} 个服务商
-          </Typography.Text>
-          <div style={{ marginLeft: 'auto' }} onClick={(e) => e.stopPropagation()}>
-            <Space size={4}>
-              <Button size="small" icon={<EditOutlined />} onClick={() => openEditCat(cat)} />
-              <Popconfirm
-                title="确认删除该分类？"
-                description="删除分类会同时删除其下所有服务商推荐。"
-                onConfirm={() => removeCatMutation.mutate(cat.id)}
-                okText="删除"
-                okType="danger"
-                cancelText="取消"
-              >
-                <Button size="small" danger icon={<DeleteOutlined />} />
-              </Popconfirm>
-            </Space>
-          </div>
+          </span>
         </div>
       ),
-      children: recommends.length === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该分类暂无服务商" style={{ padding: '16px 0' }} />
-      ) : (
-        <Table
-          rowKey="id"
-          size="middle"
-          dataSource={recommends}
-          columns={recColumns}
-          scroll={isMobile ? undefined : { x: 'max-content' }}
-          pagination={recommends.length > 10 ? { showTotal: (total) => `共 ${total} 条` } : false}
-        />
+      extra: (
+        <div className="flex items-center gap-1 pr-2">
+          <Button
+            variant="ghost"
+            size="iconSm"
+            aria-label={`编辑分类 ${cat.name}`}
+            onClick={() => openEditCat(cat)}
+          >
+            <Pencil className="size-3.5" aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="iconSm"
+            aria-label={`删除分类 ${cat.name}`}
+            onClick={() => {
+              void confirm({
+                title: '确认删除该分类？',
+                description: '删除分类会同时删除其下所有服务商推荐。',
+                confirmText: '删除',
+                cancelText: '取消',
+                danger: true,
+                onConfirm: () => removeCatMutation.mutateAsync(cat.id),
+              });
+            }}
+            className="text-[var(--np-status-error)] hover:bg-[var(--np-heat-timeout)] hover:text-[var(--np-status-error)]"
+          >
+            <Trash2 className="size-3.5" aria-hidden="true" />
+          </Button>
+        </div>
       ),
+      children:
+        recommends.length === 0 ? (
+          <Empty description="该分类暂无服务商" className="py-4" />
+        ) : (
+          <DataTable
+            ariaLabel={`${cat.name} 服务商列表`}
+            data={recommends}
+            columns={recColumns}
+            getRowId={(r) => r.id}
+            pageSize={recommends.length > 10 ? 10 : 0}
+          />
+        ),
     };
   });
 
+  const colorOptionsWithCurrent = useMemo(() => {
+    const base = COLOR_OPTIONS.map((opt) => ({
+      value: opt.value,
+      label: opt.label,
+      renderLabel: (
+        <span className="inline-flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="size-3 shrink-0 rounded-full border border-[var(--np-border-subtle)]"
+            style={{ background: opt.value }}
+          />
+          <span>{opt.label}</span>
+        </span>
+      ),
+    }));
+    const existing = editingCat?.color;
+    if (existing && !COLOR_OPTIONS.some((o) => o.value === existing)) {
+      base.unshift({
+        value: existing,
+        label: `当前色 (${existing})`,
+        renderLabel: (
+          <span className="inline-flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="size-3 shrink-0 rounded-full border border-[var(--np-border-subtle)]"
+              style={{ background: existing }}
+            />
+            <span>当前自定义色</span>
+          </span>
+        ),
+      });
+    }
+    return base;
+  }, [editingCat?.color]);
+
   return (
     <>
-      <PageHeader title="服务器推荐管理" />
-      <AppCard>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 12 }}>
-          <Button icon={<PlusOutlined />} onClick={openAddCat}>
-            新增分类
-          </Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={openAddRec}>
-            新增服务商
-          </Button>
-        </div>
+      <PageHeader
+        title="服务器推荐管理"
+        extra={
+          <>
+            <Button
+              variant="default"
+              icon={<Plus className="size-3.5" aria-hidden="true" />}
+              onClick={openAddCat}
+            >
+              新增分类
+            </Button>
+            <Button
+              variant="primary"
+              icon={<Plus className="size-3.5" aria-hidden="true" />}
+              onClick={openAddRec}
+            >
+              新增服务商
+            </Button>
+          </>
+        }
+      />
 
-        {isLoading && !data ? (
-          <TableSkeleton />
-        ) : categories.length === 0 ? (
+      {isLoading && !data ? (
+        <TableSkeleton />
+      ) : categories.length === 0 ? (
+        <div className="rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)]">
           <EmptyState
             title="暂无分类"
             description="创建分类后即可添加服务商推荐"
             actionLabel="新增分类"
             onAction={openAddCat}
           />
-        ) : (
-          <Collapse
-            activeKey={activeKeys}
-            onChange={(keys) => {
-              const activeSet = new Set(Array.isArray(keys) ? keys : [keys]);
-              setCollapsedIds(categories.map((c) => c.id).filter((id) => !activeSet.has(id)));
-            }}
-            items={collapseItems}
-            style={{ background: 'transparent' }}
-          />
-        )}
-      </AppCard>
+        </div>
+      ) : (
+        <Accordion
+          multiple
+          value={activeKeys}
+          onValueChange={(nextKeys) => {
+            const activeSet = new Set(nextKeys);
+            setCollapsedIds(categories.map((c) => c.id).filter((id) => !activeSet.has(id)));
+          }}
+          items={accordionItems}
+        />
+      )}
 
-      {/* ── Category Modal ── */}
-      <Modal
+      {/* 分类弹窗 */}
+      <Dialog
         open={catModalOpen}
         title={editingCat ? '编辑分类' : '新增分类'}
-        onCancel={() => { setCatModalOpen(false); setEditingCat(null); catForm.resetFields(); }}
-        onOk={handleCatOk}
-        confirmLoading={createCatMutation.isPending || updateCatMutation.isPending}
-        okText="确定"
-        cancelText="取消"
+        width={460}
+        onClose={() => {
+          setCatModalOpen(false);
+          setEditingCat(null);
+          catForm.reset();
+        }}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setCatModalOpen(false);
+                setEditingCat(null);
+                catForm.reset();
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              loading={createCatMutation.isPending || updateCatMutation.isPending}
+              onClick={catForm.handleSubmit(submitCat)}
+            >
+              确定
+            </Button>
+          </>
+        }
       >
-        <Form form={catForm} layout="vertical" style={{ marginTop: 16 }}>
-          <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入分类名称' }]}>
-            <Input placeholder="例如：高性价比 VPS" />
-          </Form.Item>
-          <Form.Item name="description" label="描述">
-            <Input placeholder="分类描述（可选）" />
-          </Form.Item>
-          <Form.Item name="color" label="主题色">
-            <Select allowClear placeholder="默认按名称自动匹配">
-              {COLOR_OPTIONS.map((opt) => (
-                <Select.Option key={opt.value} value={opt.value}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ display: 'inline-block', width: 12, height: 12, borderRadius: '50%', background: opt.value, flexShrink: 0 }} />
-                    {opt.label} ({opt.value})
-                  </span>
-                </Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-          <Form.Item name="featuredId" label="推荐服务商">
-            <Select allowClear placeholder="无">
-              {(editingCat?.recommends ?? []).map((r) => (
-                <Select.Option key={r.recommend.id} value={r.recommend.id}>
-                  {r.recommend.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-          <Form.Item name="sortOrder" label="排序" initialValue={0}>
-            <InputNumber min={0} style={{ width: '100%' }} placeholder="数字越小越靠前" />
-          </Form.Item>
-        </Form>
-      </Modal>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={catForm.handleSubmit(submitCat)}
+          noValidate
+        >
+          <Field
+            label="名称"
+            htmlFor="catName"
+            required
+            error={catForm.formState.errors.name?.message}
+          >
+            <Input
+              id="catName"
+              placeholder="例如：高性价比 VPS"
+              {...catForm.register('name')}
+            />
+          </Field>
+          <Field label="描述" htmlFor="catDesc">
+            <Input
+              id="catDesc"
+              placeholder="分类描述（可选）"
+              {...catForm.register('description')}
+            />
+          </Field>
+          <Field label="主题色" htmlFor="catColor">
+            <Controller
+              control={catForm.control}
+              name="color"
+              render={({ field }) => (
+                <Select
+                  id="catColor"
+                  allowClear
+                  placeholder="默认按名称自动匹配"
+                  value={field.value || undefined}
+                  onValueChange={(v) => field.onChange(v ?? '')}
+                  options={colorOptionsWithCurrent}
+                />
+              )}
+            />
+          </Field>
+          <Field label="推荐服务商" htmlFor="catFeatured">
+            <Controller
+              control={catForm.control}
+              name="featuredId"
+              render={({ field }) => (
+                <Select
+                  id="catFeatured"
+                  allowClear
+                  placeholder="无"
+                  value={field.value || undefined}
+                  onValueChange={(v) => field.onChange(v ?? '')}
+                  options={(editingCat?.recommends ?? []).map((r) => ({
+                    value: r.recommend.id,
+                    label: r.recommend.name,
+                  }))}
+                />
+              )}
+            />
+          </Field>
+          <Field
+            label="排序"
+            htmlFor="catSort"
+            error={catForm.formState.errors.sortOrder?.message}
+          >
+            <Controller
+              control={catForm.control}
+              name="sortOrder"
+              render={({ field }) => (
+                <NumberInput
+                  id="catSort"
+                  min={0}
+                  placeholder="数字越小越靠前"
+                  value={field.value}
+                  onValueChange={(v) => field.onChange(v ?? 0)}
+                />
+              )}
+            />
+          </Field>
+        </form>
+      </Dialog>
 
-      {/* ── Recommend Modal ── */}
-      <Modal
+      {/* 服务商弹窗 */}
+      <Dialog
         open={recModalOpen}
         title={editingRec ? '编辑服务商' : '新增服务商'}
-        onCancel={() => { setRecModalOpen(false); setEditingRec(null); recForm.resetFields(); }}
-        onOk={handleRecOk}
-        confirmLoading={createRecMutation.isPending || updateRecMutation.isPending}
-        okText="确定"
-        cancelText="取消"
         width={560}
+        onClose={() => {
+          setRecModalOpen(false);
+          setEditingRec(null);
+          recForm.reset();
+        }}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setRecModalOpen(false);
+                setEditingRec(null);
+                recForm.reset();
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              loading={createRecMutation.isPending || updateRecMutation.isPending}
+              onClick={recForm.handleSubmit(submitRec)}
+            >
+              确定
+            </Button>
+          </>
+        }
       >
-        <Form form={recForm} layout="vertical" style={{ marginTop: 16 }}>
-          <Form.Item label="链接" name="link" rules={[{ required: true, message: '请输入链接' }]}>
-            <Space.Compact style={{ width: '100%' }}>
-              <Input placeholder="https://example.com/aff/xxx" style={{ flex: 1 }} />
-              <Button icon={<SearchOutlined />} loading={extracting} onClick={handleExtract}>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={recForm.handleSubmit(submitRec)}
+          noValidate
+        >
+          <Field
+            label="链接"
+            htmlFor="recLink"
+            required
+            error={recForm.formState.errors.link?.message}
+          >
+            <div className="flex items-center gap-2">
+              <Input
+                id="recLink"
+                placeholder="https://example.com/aff/xxx"
+                className="flex-1"
+                {...recForm.register('link')}
+              />
+              <Button
+                variant="default"
+                icon={<Search className="size-3.5" aria-hidden="true" />}
+                loading={extracting}
+                onClick={() => void handleExtract()}
+              >
                 自动识别
               </Button>
-            </Space.Compact>
-          </Form.Item>
-          <Form.Item name="categoryIds" label="分类" rules={[{ required: true, message: '请选择分类' }]}>
-            <Select mode="multiple" placeholder="选择分类（可多选）">
-              {categories.map((cat) => (
-                <Select.Option key={cat.id} value={cat.id}>
-                  {cat.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-          <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入服务商名称' }]}>
-            <Input placeholder="例如：RackNerd" />
-          </Form.Item>
-          <Form.Item name="price" label="价格" rules={[{ required: true, message: '请输入价格' }]}>
-            <Input placeholder="例如：$11.88/年" />
-          </Form.Item>
-          <Form.Item name="regions" label="地区" rules={[{ required: true, message: '请选择或输入地区' }]}>
-            <Select mode="tags" placeholder="输入地区后回车，如：美国、日本" />
-          </Form.Item>
-          <Form.Item name="sortOrder" label="排序" initialValue={0}>
-            <InputNumber min={0} style={{ width: '100%' }} placeholder="数字越小越靠前" />
-          </Form.Item>
-        </Form>
-      </Modal>
+            </div>
+          </Field>
+
+          <Field
+            label="分类"
+            htmlFor="recCategories"
+            required
+            error={recForm.formState.errors.categoryIds?.message}
+          >
+            <Controller
+              control={recForm.control}
+              name="categoryIds"
+              render={({ field }) => (
+                <MultiSelect
+                  id="recCategories"
+                  placeholder="选择分类（可多选）"
+                  value={field.value}
+                  onValueChange={field.onChange}
+                  options={categories.map((cat) => ({ value: cat.id, label: cat.name }))}
+                />
+              )}
+            />
+          </Field>
+
+          <Field
+            label="名称"
+            htmlFor="recName"
+            required
+            error={recForm.formState.errors.name?.message}
+          >
+            <Input
+              id="recName"
+              placeholder="例如：RackNerd"
+              {...recForm.register('name')}
+            />
+          </Field>
+
+          <Field
+            label="价格"
+            htmlFor="recPrice"
+            required
+            error={recForm.formState.errors.price?.message}
+          >
+            <Input
+              id="recPrice"
+              placeholder="例如：$11.88/年"
+              {...recForm.register('price')}
+            />
+          </Field>
+
+          <Field
+            label="地区"
+            htmlFor="recRegions"
+            required
+            error={recForm.formState.errors.regions?.message}
+          >
+            <Controller
+              control={recForm.control}
+              name="regions"
+              render={({ field }) => (
+                <MultiSelect
+                  id="recRegions"
+                  allowCreate
+                  placeholder="输入地区后回车，如：美国、日本"
+                  value={field.value}
+                  onValueChange={field.onChange}
+                />
+              )}
+            />
+          </Field>
+
+          <Field
+            label="排序"
+            htmlFor="recSort"
+            error={recForm.formState.errors.sortOrder?.message}
+          >
+            <Controller
+              control={recForm.control}
+              name="sortOrder"
+              render={({ field }) => (
+                <NumberInput
+                  id="recSort"
+                  min={0}
+                  placeholder="数字越小越靠前"
+                  value={field.value}
+                  onValueChange={(v) => field.onChange(v ?? 0)}
+                />
+              )}
+            />
+          </Field>
+        </form>
+      </Dialog>
     </>
   );
 }

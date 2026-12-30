@@ -1,35 +1,30 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
-import {
-  App,
-  Button,
-  Input,
-  Modal,
-  Popconfirm,
-  Select,
-  Space,
-  Tooltip,
-  Typography,
-} from 'antd';
 import { Activity, KeyRound, Pencil, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import type { ColumnDef } from '@tanstack/react-table';
 import CredentialDialog from './CredentialDialog';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { externalNodesApi } from '@/lib/api';
 import { formatTimeAgo } from '@/lib/format';
 import PageHeader from '@/components/common/PageHeader';
+import CopyButton from '@/components/common/CopyButton';
 import EmptyState from '@/components/common/EmptyState';
 import { TableSkeleton } from '@/components/common/skeletons';
+import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm';
+import { Dialog } from '@/components/ui/dialog';
+import { Input, Textarea } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Tooltip } from '@/components/ui/overlays';
 import { DataTable, type DataTableColumnMeta } from '@/components/ui/data-table';
 import { LatencyBar, SplitBar, StatusDotLabel } from '@/components/ui/atoms';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import type { ExternalNode, ConnectivityResult } from '@/types/api';
 
-const { TextArea } = Input;
-
 export default function ExternalNodesPage() {
-  const { message } = App.useApp();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const { isMobile } = useIsMobile();
   const [importOpen, setImportOpen] = useState(false);
@@ -52,17 +47,17 @@ export default function ExternalNodesPage() {
     mutationFn: (text: string) => externalNodesApi.import(text, importProtocol),
     onSuccess: (res) => {
       const { success, failed } = res.data;
-      qc.invalidateQueries({ queryKey: ['external-nodes'] });
+      void qc.invalidateQueries({ queryKey: ['external-nodes'] });
       setImportOpen(false);
       setImportText('');
       setImportProtocol('HTTP');
       if (success > 0) {
-        message.success(`导入成功 ${success} 个节点${failed > 0 ? `，${failed} 个解析失败` : ''}`);
+        toast.success(`导入成功 ${success} 个节点${failed > 0 ? `，${failed} 个解析失败` : ''}`);
       } else {
-        message.warning(`未能解析出有效节点（${failed} 个失败）`);
+        toast.warning(`未能解析出有效节点（${failed} 个失败）`);
       }
     },
-    onError: () => message.error('导入失败'),
+    onError: () => toast.error('导入失败'),
   });
 
   const testMutation = useMutation({
@@ -72,31 +67,31 @@ export default function ExternalNodesPage() {
     },
     onSuccess: (res, id) => {
       setTestResults((prev) => ({ ...prev, [id]: res }));
-      if (res.reachable) message.success(res.message);
-      else message.error(res.message);
+      if (res.reachable) toast.success(res.message);
+      else toast.error(res.message);
     },
-    onError: () => message.error('测试失败'),
+    onError: () => toast.error('测试失败'),
     onSettled: () => setTestingId(null),
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => externalNodesApi.remove(id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['external-nodes'] });
-      message.success('已删除');
+      void qc.invalidateQueries({ queryKey: ['external-nodes'] });
+      toast.success('已删除');
     },
-    onError: () => message.error('删除失败'),
+    onError: () => toast.error('删除失败'),
   });
 
   const renameMutation = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) => externalNodesApi.rename(id, name),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['external-nodes'] });
+      void qc.invalidateQueries({ queryKey: ['external-nodes'] });
       setRenameNode(null);
       setRenameValue('');
-      message.success('节点已重命名');
+      toast.success('节点已重命名');
     },
-    onError: () => message.error('重命名失败'),
+    onError: () => toast.error('重命名失败'),
   });
 
   const summary = useMemo(() => {
@@ -164,11 +159,17 @@ export default function ExternalNodesPage() {
         id: 'address',
         header: '地址',
         meta: { minWidth: 190 } satisfies DataTableColumnMeta,
-        cell: ({ row }) => (
-          <Typography.Text copyable className="font-mono text-[12.5px] tabular-nums">
-            {row.original.address}:{row.original.port}
-          </Typography.Text>
-        ),
+        cell: ({ row }) => {
+          const addr = `${row.original.address}:${row.original.port}`;
+          return (
+            <div className="inline-flex items-center gap-1.5">
+              <span className="font-mono text-[12.5px] text-[var(--np-text-primary)] tabular-nums">
+                {addr}
+              </span>
+              <CopyButton text={addr} size="sm" />
+            </div>
+          );
+        },
       });
     }
 
@@ -208,16 +209,16 @@ export default function ExternalNodesPage() {
         cell: ({ row }) => {
           const r = row.original;
           return (
-            <Space size={4}>
+            <div className="inline-flex items-center gap-1">
               <Tooltip title="验证密码并查看凭据">
-                <Button size="small" aria-label="查看节点凭据" icon={<KeyRound className="size-3.5" strokeWidth={1.75} />} onClick={() => setCredentialNode(r)} />
+                <Button size="iconSm" aria-label="查看节点凭据" icon={<KeyRound className="size-3.5" strokeWidth={1.75} />} onClick={() => setCredentialNode(r)} />
               </Tooltip>
               <Tooltip title="重命名">
-                <Button size="small" aria-label="重命名节点" icon={<Pencil className="size-3.5" strokeWidth={1.75} />} onClick={() => openRename(r)} />
+                <Button size="iconSm" aria-label="重命名节点" icon={<Pencil className="size-3.5" strokeWidth={1.75} />} onClick={() => openRename(r)} />
               </Tooltip>
               <Tooltip title="测试连通性">
                 <Button
-                  size="small"
+                  size="sm"
                   icon={<Activity className="size-3.5" strokeWidth={1.75} />}
                   loading={testingId === r.id}
                   onClick={() => testMutation.mutate(r.id)}
@@ -225,23 +226,29 @@ export default function ExternalNodesPage() {
                   测试
                 </Button>
               </Tooltip>
-              <Popconfirm
-                title="确认删除该节点？"
-                onConfirm={() => deleteMutation.mutate(r.id)}
-                okText="删除"
-                okType="danger"
-                cancelText="取消"
-              >
-                <Button size="small" danger aria-label="删除节点" icon={<Trash2 className="size-3.5" strokeWidth={1.75} />} />
-              </Popconfirm>
-            </Space>
+              <Button
+                size="iconSm"
+                variant="dangerOutline"
+                aria-label="删除节点"
+                icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
+                onClick={() => {
+                  void confirm({
+                    title: '确认删除该节点？',
+                    confirmText: '删除',
+                    cancelText: '取消',
+                    danger: true,
+                    onConfirm: () => deleteMutation.mutateAsync(r.id),
+                  });
+                }}
+              />
+            </div>
           );
         },
       },
     );
 
     return cols;
-  }, [isMobile, testingId, testResults]);
+  }, [isMobile, testingId, testResults, confirm, deleteMutation, testMutation]);
 
   return (
     <>
@@ -251,7 +258,6 @@ export default function ExternalNodesPage() {
         onAdd={() => setImportOpen(true)}
       />
 
-      {/* Compact connectivity & protocol summary strip */}
       {!isLoading && data.length > 0 && (
         <div
           className="mb-4 rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] px-4 py-3"
@@ -324,54 +330,89 @@ export default function ExternalNodesPage() {
 
       {credentialNode && <CredentialDialog key={credentialNode.id} node={credentialNode} onClose={closeCredentials} />}
 
-      <Modal
+      <Dialog
         open={importOpen}
         title="导入节点"
-        onCancel={() => { setImportOpen(false); setImportText(''); setImportProtocol('HTTP'); }}
-        onOk={() => { if (importText.trim()) importMutation.mutate(importText.trim()); }}
-        okText="导入"
-        confirmLoading={importMutation.isPending}
         width={560}
-        style={{ maxWidth: '95vw' }}
+        onClose={() => { setImportOpen(false); setImportText(''); setImportProtocol('HTTP'); }}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => { setImportOpen(false); setImportText(''); setImportProtocol('HTTP'); }}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              loading={importMutation.isPending}
+              disabled={!importText.trim()}
+              onClick={() => { if (importText.trim()) importMutation.mutate(importText.trim()); }}
+            >
+              导入
+            </Button>
+          </>
+        }
       >
-        <div className="mb-2 text-[13px] text-[var(--np-text-secondary)]">
-          支持订阅链接、Base64 订阅内容、节点 URI，以及 MiyaIP 四段格式（主机:端口:账号:密码）。无 scheme 的 MiyaIP 条目按所选协议导入。
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-[13px] text-[var(--np-text-secondary)]">
+            支持订阅链接、Base64 订阅内容、节点 URI，以及 MiyaIP 四段格式（主机:端口:账号:密码）。无 scheme 的 MiyaIP 条目按所选协议导入。
+          </p>
+          <Select
+            ariaLabel="MiyaIP 无 scheme 协议"
+            value={importProtocol}
+            onValueChange={(val) => setImportProtocol((val ?? 'HTTP') as 'HTTP' | 'SOCKS5')}
+            options={[
+              { label: 'MiyaIP 无 scheme：HTTP', value: 'HTTP' },
+              { label: 'MiyaIP 无 scheme：SOCKS5', value: 'SOCKS5' },
+            ]}
+          />
+          <Textarea
+            rows={8}
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            placeholder={`https://example.com/sub/token\n或\nvmess://...\nvless://...\nsocks://...`}
+            className="font-mono text-[12px]"
+          />
         </div>
-        <Select
-          value={importProtocol}
-          onChange={setImportProtocol}
-          options={[{ label: 'MiyaIP 无 scheme：HTTP', value: 'HTTP' }, { label: 'MiyaIP 无 scheme：SOCKS5', value: 'SOCKS5' }]}
-          style={{ width: '100%', marginBottom: 8 }}
-        />
-        <TextArea
-          rows={8}
-          value={importText}
-          onChange={(e) => setImportText(e.target.value)}
-          placeholder={`https://example.com/sub/token\n或\nvmess://...\nvless://...\nsocks://...`}
-          className="font-mono text-[12px]"
-        />
-      </Modal>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={!!renameNode}
         title="重命名节点"
-        onCancel={() => { setRenameNode(null); setRenameValue(''); }}
-        onOk={submitRename}
-        okButtonProps={{ disabled: !renameValue.trim() }}
-        confirmLoading={renameMutation.isPending}
-        destroyOnHidden
-        style={{ maxWidth: '95vw' }}
+        onClose={() => { setRenameNode(null); setRenameValue(''); }}
+        footer={
+          <>
+            <Button variant="outline" disabled={renameMutation.isPending} onClick={() => { setRenameNode(null); setRenameValue(''); }}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              loading={renameMutation.isPending}
+              disabled={!renameValue.trim()}
+              onClick={submitRename}
+            >
+              确定
+            </Button>
+          </>
+        }
       >
-        <Input
-          value={renameValue}
-          onChange={(e) => setRenameValue(e.target.value)}
-          onPressEnter={submitRename}
-          placeholder="节点名称"
-          maxLength={100}
-          showCount
-          autoFocus
-        />
-      </Modal>
+        <div className="flex flex-col gap-1">
+          <Input
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && renameValue.trim()) {
+                e.preventDefault();
+                submitRename();
+              }
+            }}
+            placeholder="节点名称"
+            maxLength={100}
+            autoFocus
+          />
+          <span className="text-right font-mono text-[11.5px] text-[var(--np-text-muted)] tabular-nums">
+            {renameValue.length} / 100
+          </span>
+        </div>
+      </Dialog>
     </>
   );
 }

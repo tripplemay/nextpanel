@@ -109,7 +109,7 @@ with sync_playwright() as p:
     page.wait_for_load_state('networkidle')
     page.evaluate('window.qaHoldNext=true')
     open_deploy(page, 1)
-    page.locator('.ant-drawer-close').click()
+    page.get_by_role('button', name='关闭', exact=True).click()
     open_deploy(page, 2)
     emit(page, 1, [{'done': True, 'success': True}])
     expect(page.get_by_text('部署成功', exact=True)).to_be_visible()
@@ -161,7 +161,7 @@ with sync_playwright() as p:
     expect(page.get_by_label('指标时间范围')).to_be_visible()
     assert state['metrics'] == [{'limit': ['60']}], state['metrics']
     page.get_by_label('指标时间范围').click()
-    page.get_by_title('最近 7 天', exact=True).click()
+    page.get_by_role('option', name='最近 7 天', exact=True).click()
     expect(page.get_by_text('暂无监控数据', exact=True)).to_be_visible()
     assert state['metrics'][-1] == {'limit': ['120'], 'range': ['7d']}, state['metrics']
     expect(page.get_by_text('按时间桶展示已收到样本的平均值；缺失时段不补零。', exact=True)).to_be_visible()

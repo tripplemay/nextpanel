@@ -1,6 +1,5 @@
 'use client';
 
-import { Button, Dropdown, Tooltip } from 'antd';
 import {
   CheckCircle2,
   CloudDownload,
@@ -15,6 +14,8 @@ import {
 import { useRouter } from 'next/navigation';
 import StatusTag from '@/components/common/StatusTag';
 import { LatencyBar, ProgressRing } from '@/components/ui/atoms';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, Tooltip } from '@/components/ui/overlays';
 import { formatTimeAgo } from '@/lib/format';
 import { heartbeatColor, statusColors } from '@/theme/semantic';
 import { cn } from '@/lib/utils';
@@ -102,7 +103,7 @@ export default function ServerCard({
       }}
       style={{ boxShadow: 'var(--np-shadow-card)' }}
       className={cn(
-        'flex h-full cursor-pointer flex-col rounded-lg border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] p-4 transition-colors hover:border-[var(--np-border-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--np-accent)]',
+        'flex h-full cursor-pointer flex-col rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] p-4 transition-colors hover:border-[var(--np-border-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--np-accent)]',
         isDeleting && 'opacity-65',
       )}
     >
@@ -145,37 +146,35 @@ export default function ServerCard({
         </div>
 
         {!isDeleting && !hasDeleteError && (
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              items: [
+          <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+            <DropdownMenu
+              trigger={
+                <Button
+                  size="iconSm"
+                  variant="ghost"
+                  aria-label={`操作 ${server.name}`}
+                  icon={<MoreHorizontal size={15} />}
+                />
+              }
+              items={[
                 {
                   key: 'edit',
                   icon: <Pencil size={13} />,
                   label: '编辑',
-                  onClick: (info) => {
-                    info.domEvent.stopPropagation();
-                    onEdit(server);
-                  },
+                  onClick: () => onEdit(server),
                 },
                 {
                   key: 'ssh',
                   icon: <CheckCircle2 size={13} />,
                   label: testingSsh ? '测试中...' : '测试 SSH',
                   disabled: testingSsh,
-                  onClick: (info) => {
-                    info.domEvent.stopPropagation();
-                    onTestSsh(server);
-                  },
+                  onClick: () => onTestSsh(server),
                 },
                 {
                   key: 'install',
                   icon: <CloudDownload size={13} />,
                   label: '安装 / 更新 Agent',
-                  onClick: (info) => {
-                    info.domEvent.stopPropagation();
-                    onInstall(server);
-                  },
+                  onClick: () => onInstall(server),
                 },
                 { type: 'divider' },
                 {
@@ -183,23 +182,11 @@ export default function ServerCard({
                   icon: <Trash2 size={13} />,
                   label: '删除',
                   danger: true,
-                  onClick: (info) => {
-                    info.domEvent.stopPropagation();
-                    onDelete(server);
-                  },
+                  onClick: () => onDelete(server),
                 },
-              ],
-            }}
-          >
-            <Button
-              size="small"
-              type="text"
-              aria-label={`操作 ${server.name}`}
-              icon={<MoreHorizontal size={15} />}
-              style={{ flexShrink: 0 }}
-              onClick={(e) => e.stopPropagation()}
+              ]}
             />
-          </Dropdown>
+          </div>
         )}
       </div>
 
@@ -222,7 +209,7 @@ export default function ServerCard({
       </div>
 
       {/* 3× 44px 圆环仪表 */}
-      <div className="mb-3 grid grid-cols-3 gap-2 rounded-md border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-2 py-2.5">
+      <div className="mb-3 grid grid-cols-3 gap-2 rounded-[6px] border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-2 py-2.5">
         {gauges.map((g) => (
           <div key={g.key} className="flex flex-col items-center gap-1">
             <div className="relative flex h-11 w-11 items-center justify-center">
@@ -248,14 +235,14 @@ export default function ServerCard({
           {visibleTags.map((tag) => (
             <span
               key={tag}
-              className="max-w-[110px] truncate rounded-md border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11.5px] text-[var(--np-text-secondary)]"
+              className="max-w-[110px] truncate rounded-[5px] border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 text-[11.5px] text-[var(--np-text-secondary)]"
             >
               {tag}
             </span>
           ))}
           {extraTagCount > 0 && (
             <Tooltip title={allTags.slice(2).join('、')}>
-              <span className="rounded-md border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 font-mono text-[11.5px] text-[var(--np-text-muted)]">
+              <span className="rounded-[5px] border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 font-mono text-[11.5px] text-[var(--np-text-muted)]">
                 +{extraTagCount}
               </span>
             </Tooltip>
@@ -267,7 +254,7 @@ export default function ServerCard({
       {isDeleting && (
         <div className="mt-auto pt-3">
           <Button
-            size="small"
+            size="sm"
             onClick={(event) => {
               event.stopPropagation();
               onForceDelete(server);
@@ -286,10 +273,10 @@ export default function ServerCard({
             节点清理失败，请重试或强制删除
           </div>
           <div className="flex items-center gap-1.5">
-            <Button size="small" danger onClick={() => onDelete(server)}>
+            <Button size="sm" variant="dangerOutline" onClick={() => onDelete(server)}>
               重试删除
             </Button>
-            <Button size="small" onClick={() => onForceDelete(server)}>
+            <Button size="sm" onClick={() => onForceDelete(server)}>
               强制删除
             </Button>
           </div>

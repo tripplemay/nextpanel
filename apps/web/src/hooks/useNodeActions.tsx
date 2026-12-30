@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { App, Button, Input, Modal, Select, Space, Tooltip } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
+import { RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
 import { buildSuggestedNodeName } from '@nextpannel/shared';
@@ -13,6 +13,12 @@ import DeployDrawer from '@/components/nodes/DeployDrawer';
 import NodeShareModal from '@/components/nodes/NodeShareModal';
 import DeployLogModal from '@/components/nodes/DeployLogModal';
 import NodeFormModal from '@/components/nodes/NodeFormModal';
+import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm';
+import { Dialog } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Tooltip } from '@/components/ui/overlays';
 import type { ConnectivityResult, Node, Server } from '@/types/api';
 
 interface UseNodeActionsOptions {
@@ -51,7 +57,7 @@ function apiErrorMessage(err: unknown, fallback: string): string {
 }
 
 export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActionsResult {
-  const { message, modal } = App.useApp();
+  const confirm = useConfirm();
   const qc = useQueryClient();
 
   const [renameNode, setRenameNode] = useState<Node | null>(null);
@@ -71,6 +77,7 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
   const [batchTesting, setBatchTesting] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const abortBatchRef = useRef<AbortController | null>(null);
+
   useEffect(() => () => {
     abortBatchRef.current?.abort();
     abortBatchRef.current = null;
@@ -92,11 +99,11 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
     },
     onSuccess: (res, id) => {
       setTestResults((prev) => ({ ...prev, [id]: res }));
-      if (res.reachable) message.success(res.message);
-      else message.error(res.message);
-      qc.invalidateQueries({ queryKey: ['nodes'] });
+      if (res.reachable) toast.success(res.message);
+      else toast.error(res.message);
+      void qc.invalidateQueries({ queryKey: ['nodes'] });
     },
-    onError: () => message.error('测试请求失败'),
+    onError: () => toast.error('测试请求失败'),
     onSettled: () => setTestingId(null),
   });
 
@@ -104,7 +111,6 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
     mutationFn: ({ id, name }: { id: string; name: string }) =>
       nodesApi.rename(id, name).then((r) => r.data),
     onMutate: async ({ id, name }) => {
-      // 乐观更新：先把列表里的名字改掉，失败再回滚
       await qc.cancelQueries({ queryKey: ['nodes'] });
       const previous = qc.getQueriesData<Node[]>({ queryKey: ['nodes'] });
       qc.setQueriesData<Node[]>({ queryKey: ['nodes'] }, (old) =>
@@ -113,15 +119,15 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
       return { previous };
     },
     onSuccess: () => {
-      message.success('节点已重命名');
+      toast.success('节点已重命名');
       setRenameNode(null);
     },
     onError: (err, _vars, context) => {
       context?.previous?.forEach(([key, data]) => qc.setQueryData(key, data));
-      message.error(apiErrorMessage(err, '重命名失败'));
+      toast.error(apiErrorMessage(err, '重命名失败'));
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: ['nodes'] });
+      void qc.invalidateQueries({ queryKey: ['nodes'] });
     },
   });
 
@@ -131,7 +137,6 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
       return nodesApi.toggle(id).then((r) => r.data);
     },
     onMutate: async (id) => {
-      // 乐观更新：先翻转开关状态，失败再回滚
       await qc.cancelQueries({ queryKey: ['nodes'] });
       const previous = qc.getQueriesData<Node[]>({ queryKey: ['nodes'] });
       qc.setQueriesData<Node[]>({ queryKey: ['nodes'] }, (old) =>
@@ -141,11 +146,11 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
     },
     onError: (err, _id, context) => {
       context?.previous?.forEach(([key, data]) => qc.setQueryData(key, data));
-      message.error(apiErrorMessage(err, '切换节点状态失败'));
+      toast.error(apiErrorMessage(err, '切换节点状态失败'));
     },
     onSettled: () => {
       setTogglingId(null);
-      qc.invalidateQueries({ queryKey: ['nodes'] });
+      void qc.invalidateQueries({ queryKey: ['nodes'] });
     },
   });
 
@@ -156,14 +161,14 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
       qc.setQueriesData<Node[]>({ queryKey: ['nodes'] }, (old) =>
         old?.map((node) => (node.id === updated.id ? updated : node)),
       );
-      message.success('出口 IP 策略已更新，节点正在重新部署');
+      toast.success('出口 IP 策略已更新，节点正在重新部署');
       setEgressPolicyNode(null);
     },
     onError: (err) => {
-      message.error(apiErrorMessage(err, '出口 IP 策略更新失败'));
+      toast.error(apiErrorMessage(err, '出口 IP 策略更新失败'));
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: ['nodes'] });
+      void qc.invalidateQueries({ queryKey: ['nodes'] });
     },
   });
 
@@ -197,7 +202,7 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
               testedAt: event.testedAt as string,
             },
           }));
-          setBatchProgress((prev) => prev ? { ...prev, done: prev.done + 1 } : null);
+          setBatchProgress((prev) => (prev ? { ...prev, done: prev.done + 1 } : null));
         } else if (event.type === 'done') {
           total = event.total as number;
         }
@@ -208,23 +213,23 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
     if (abortBatchRef.current !== controller) return;
     abortBatchRef.current = null;
     if (result.outcome === 'success') {
-      void message.success(`批量测试完成，共 ${total} 个节点`);
+      toast.success(`批量测试完成，共 ${total} 个节点`);
     } else if (result.outcome === 'cancelled') {
-      void message.info('已停止接收测试结果，远端测试可能仍在执行');
+      toast.info('已停止接收测试结果，远端测试可能仍在执行');
     } else {
-      void message.error(result.status ? '批量测试请求失败' : '批量测试连接中断');
+      toast.error(result.status ? '批量测试请求失败' : '批量测试连接中断');
     }
     void qc.invalidateQueries({ queryKey: ['nodes'] });
     setBatchTesting(false);
     setBatchProgress(null);
-  }, [message, nodes.length, qc]);
+  }, [nodes.length, qc]);
 
   const openDeploy = useCallback((node: Node) => {
     reset();
     setDeployingNode(node);
     setDrawerOpen(true);
     void startStream(`/api/nodes/${node.id}/deploy-stream`, (success) => {
-      if (success) qc.invalidateQueries({ queryKey: ['nodes'] });
+      if (success) void qc.invalidateQueries({ queryKey: ['nodes'] });
     });
   }, [reset, startStream, qc]);
 
@@ -233,20 +238,20 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
     setDeletingNode(node);
     setDeleteDrawerOpen(true);
     void startDeleteStream(`/api/nodes/${node.id}/delete-stream`, (success) => {
-      if (success) qc.invalidateQueries({ queryKey: ['nodes'] });
+      if (success) void qc.invalidateQueries({ queryKey: ['nodes'] });
     });
   }, [resetDelete, startDeleteStream, qc]);
 
   const confirmDelete = useCallback((node: Node) => {
-    modal.confirm({
+    void confirm({
       title: '确认删除该节点？',
       content: '将同步停止并移除代理服务器上的对应服务',
-      okText: '删除',
-      okType: 'danger',
+      confirmText: '删除',
       cancelText: '取消',
-      onOk: () => openDelete(node),
+      danger: true,
+      onConfirm: () => openDelete(node),
     });
-  }, [modal, openDelete]);
+  }, [confirm, openDelete]);
 
   const openRename = useCallback((node: Node) => {
     setRenameNode(node);
@@ -255,12 +260,12 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
 
   const openEgressPolicy = useCallback((node: Node) => {
     if ((node.implementation ?? 'XRAY') !== 'XRAY') {
-      void message.warning('仅 Xray 节点支持出口 IP 策略');
+      toast.warning('仅 Xray 节点支持出口 IP 策略');
       return;
     }
     setEgressPolicyNode(node);
     setEgressIpPolicy(node.egressIpPolicy);
-  }, [message]);
+  }, []);
 
   const closeDrawer = useCallback(() => {
     abort();
@@ -312,64 +317,95 @@ export function useNodeActions({ nodes }: UseNodeActionsOptions): UseNodeActions
 
   const modals = (
     <>
-      <NodeFormModal open={!!xhttpNode} initialValues={xhttpNode as unknown as Record<string, unknown> | null}
-        onClose={() => setXhttpNode(null)} onSuccess={() => {
+      <NodeFormModal
+        open={!!xhttpNode}
+        initialValues={xhttpNode as unknown as Record<string, unknown> | null}
+        onClose={() => setXhttpNode(null)}
+        onSuccess={() => {
           void qc.invalidateQueries({ queryKey: ['nodes'] });
           void qc.invalidateQueries({ queryKey: ['node-credentials', xhttpNode?.id] });
           setXhttpNode(null);
-        }} />
-      <Modal
+        }}
+      />
+
+      <Dialog
         open={!!renameNode}
-        destroyOnHidden
-        style={{ maxWidth: '95vw' }}
         title="重命名节点"
-        onCancel={() => setRenameNode(null)}
-        onOk={submitRename}
-        okButtonProps={{ disabled: !renameValue.trim() }}
-        confirmLoading={renameMutation.isPending}
+        onClose={() => setRenameNode(null)}
+        footer={
+          <>
+            <Button variant="outline" disabled={renameMutation.isPending} onClick={() => setRenameNode(null)}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              loading={renameMutation.isPending}
+              disabled={!renameValue.trim()}
+              onClick={submitRename}
+            >
+              确定
+            </Button>
+          </>
+        }
       >
-        <Space.Compact style={{ width: '100%', marginTop: 8 }}>
+        <div className="flex items-center gap-2">
           <Input
             value={renameValue}
             maxLength={128}
             onChange={(e) => setRenameValue(e.target.value)}
-            onPressEnter={submitRename}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && renameValue.trim()) {
+                e.preventDefault();
+                submitRename();
+              }
+            }}
             placeholder="节点名称"
+            className="flex-1"
           />
           <Tooltip title="按地区、链式出口与协议生成名称">
-            <Button icon={<ReloadOutlined />} onClick={applySuggestedRename}>
+            <Button icon={<RefreshCw className="size-3.5" strokeWidth={1.75} />} onClick={applySuggestedRename}>
               按规则生成
             </Button>
           </Tooltip>
-        </Space.Compact>
-      </Modal>
+        </div>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={!!egressPolicyNode}
-        destroyOnHidden
-        style={{ maxWidth: '95vw' }}
         title="出口 IP 策略"
-        onCancel={() => setEgressPolicyNode(null)}
-        onOk={() => {
-          if (egressPolicyNode) {
-            egressPolicyMutation.mutate({
-              id: egressPolicyNode.id,
-              policy: egressIpPolicy,
-            });
-          }
-        }}
-        confirmLoading={egressPolicyMutation.isPending}
+        onClose={() => setEgressPolicyNode(null)}
+        footer={
+          <>
+            <Button variant="outline" disabled={egressPolicyMutation.isPending} onClick={() => setEgressPolicyNode(null)}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              loading={egressPolicyMutation.isPending}
+              onClick={() => {
+                if (egressPolicyNode) {
+                  egressPolicyMutation.mutate({
+                    id: egressPolicyNode.id,
+                    policy: egressIpPolicy,
+                  });
+                }
+              }}
+            >
+              确定
+            </Button>
+          </>
+        }
       >
         <Select
+          ariaLabel="出口 IP 策略"
           value={egressIpPolicy}
-          onChange={setEgressIpPolicy}
-          style={{ width: '100%', marginTop: 8 }}
+          onValueChange={(val) => setEgressIpPolicy((val ?? 'AUTO') as 'AUTO' | 'IPV4_ONLY')}
           options={[
             { label: '自动（双栈）', value: 'AUTO' },
             { label: '仅 IPv4', value: 'IPV4_ONLY' },
           ]}
         />
-      </Modal>
+      </Dialog>
 
       <DeployDrawer
         open={drawerOpen}

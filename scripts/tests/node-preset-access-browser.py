@@ -126,7 +126,7 @@ with sync_playwright() as p:
 
         for metadata in ('missing', 'unknown'):
             state['metadata'] = metadata
-            dialog.get_by_role('button', name='Close', exact=True).click()
+            dialog.get_by_role('button', name='关闭', exact=True).click()
             dialog = open_modal()
             option = dialog.get_by_role('radio', name=re.compile(r'VLESS \+ WS \+ TLS'))
             expect(option.get_by_text('接入方式待确认', exact=True)).to_be_visible()

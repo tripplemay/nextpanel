@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { App, Button, Collapse, Divider, Dropdown, Modal, Space, Tabs, Typography } from 'antd';
+import Link from 'next/link';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
   ArrowRight,
@@ -11,15 +11,19 @@ import {
   Link2,
   MapPin,
   MoreHorizontal,
+  Pencil,
+  RefreshCw,
+  Share2,
   ShieldBan,
   Sparkles,
+  Trash2,
   Tv,
   Upload,
   Users,
 } from 'lucide-react';
-import { EditOutlined, ReloadOutlined, DeleteOutlined, ExportOutlined, MoreOutlined, TeamOutlined } from '@ant-design/icons';
 import { QRCodeSVG } from 'qrcode.react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { subscriptionsApi } from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
@@ -30,6 +34,12 @@ import StatusTag from '@/components/common/StatusTag';
 import EmptyState from '@/components/common/EmptyState';
 import CopyButton from '@/components/common/CopyButton';
 import { TableSkeleton } from '@/components/common/skeletons';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { useConfirm } from '@/components/ui/confirm';
+import { Accordion, Tabs } from '@/components/ui/disclosure';
+import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/overlays';
+import { Divider } from '@/components/ui/display';
 import { DataTable } from '@/components/ui/data-table';
 import { SplitBar, StatusDotLabel } from '@/components/ui/atoms';
 import { solidStatusColors } from '@/theme/semantic';
@@ -211,7 +221,7 @@ function SubscriptionMetaBar({ sub, totalCount }: { sub: Subscription; totalCoun
   ];
 
   return (
-    <div className="mt-1.5 flex flex-col gap-1.5">
+    <div className="mt-1.5 flex flex-col gap-1.5 font-normal">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--np-text-secondary)]">
         <span className="tabular-nums">{getSummaryText(sub, totalCount)}</span>
         {hasCluster && (
@@ -430,7 +440,7 @@ function NodeTable({ sub }: { sub: Subscription }) {
 }
 
 export default function SubscriptionsPage() {
-  const { message, modal } = App.useApp();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const isViewer = user?.role === 'VIEWER';
@@ -458,9 +468,9 @@ export default function SubscriptionsPage() {
     mutationFn: (id: string) => subscriptionsApi.delete(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['subscriptions'] });
-      message.success('订阅已删除');
+      toast.success('订阅已删除');
     },
-    onError: () => message.error('删除失败'),
+    onError: () => toast.error('删除失败'),
   });
 
   const refreshTokenMutation = useMutation({
@@ -468,59 +478,59 @@ export default function SubscriptionsPage() {
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['subscriptions'] });
       setLinkTarget(getFormats(res.data.token));
-      message.success('订阅链接已刷新，请重新导入');
+      toast.success('订阅链接已刷新，请重新导入');
     },
-    onError: () => message.error('刷新失败'),
+    onError: () => toast.error('刷新失败'),
   });
 
   function confirmRefreshToken(record: Subscription) {
-    modal.confirm({
+    void confirm({
       title: '确认刷新订阅链接？',
       content: '旧链接将立即失效，所有使用旧链接的客户端需重新导入新链接才能正常使用。',
-      okText: '确认刷新',
-      okType: 'danger',
+      confirmText: '确认刷新',
       cancelText: '取消',
-      onOk: () => refreshTokenMutation.mutate(record.id),
+      danger: true,
+      onConfirm: () => refreshTokenMutation.mutateAsync(record.id),
     });
   }
 
   function confirmDelete(record: Subscription) {
-    modal.confirm({
+    void confirm({
       title: '确认删除该订阅？',
-      okText: '删除',
-      okType: 'danger',
+      confirmText: '删除',
       cancelText: '取消',
-      onOk: () => deleteMutation.mutate(record.id),
+      danger: true,
+      onConfirm: () => deleteMutation.mutateAsync(record.id),
     });
   }
 
-  function buildCollapseItems(subs: Subscription[], opts: { readonly?: boolean; useShareToken?: boolean }) {
+  function buildAccordionItems(subs: Subscription[], opts: { readonly?: boolean; useShareToken?: boolean }) {
     return subs.map((sub) => {
       const totalCount = sub.nodes.length + (sub.externalNodes?.length ?? 0);
       const shareCount = sub.shares?.length ?? 0;
 
-      const overflowMenuItems = [
+      const overflowMenuItems: DropdownMenuItem[] = [
         ...(!isViewer
-          ? [{ key: 'share', icon: <TeamOutlined />, label: '分享', onClick: () => setShareManagerId(sub.id) }]
+          ? [{ key: 'share', icon: <Share2 className="size-3.5" aria-hidden="true" />, label: '分享', onClick: () => setShareManagerId(sub.id) }]
           : []),
         ...(isMobile
-          ? [{ key: 'edit', icon: <EditOutlined />, label: '编辑', onClick: () => setEditTarget(sub) }]
+          ? [{ key: 'edit', icon: <Pencil className="size-3.5" aria-hidden="true" />, label: '编辑', onClick: () => setEditTarget(sub) }]
           : []),
         {
           key: 'refresh',
-          icon: <ReloadOutlined />,
+          icon: <RefreshCw className="size-3.5" aria-hidden="true" />,
           label: '刷新链接',
           disabled: refreshTokenMutation.isPending,
           onClick: () => confirmRefreshToken(sub),
         },
-        { type: 'divider' as const },
-        { key: 'delete', icon: <DeleteOutlined />, label: '删除', danger: true, onClick: () => confirmDelete(sub) },
+        { type: 'divider' },
+        { key: 'delete', icon: <Trash2 className="size-3.5" aria-hidden="true" />, label: '删除', danger: true, onClick: () => confirmDelete(sub) },
       ];
 
       const exportLinks = () => {
         const token = opts.useShareToken ? sub.shareToken : sub.token;
         if (!token) {
-          message.error('订阅凭证缺失，请刷新页面');
+          toast.error('订阅凭证缺失，请刷新页面');
           return;
         }
         setLinkTarget(opts.useShareToken ? getShareFormats(token) : getFormats(token));
@@ -529,83 +539,88 @@ export default function SubscriptionsPage() {
       return {
         key: sub.id,
         label: (
-          <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <Typography.Text
-                  strong
-                  style={{ fontSize: 14, minWidth: 0, color: 'var(--np-text-primary)' }}
-                  ellipsis={{ tooltip: sub.name }}
-                >
-                  {sub.name}
-                </Typography.Text>
-                {!opts.readonly && !isViewer && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-2 py-0.5 text-[11px] text-[var(--np-text-secondary)] tabular-nums">
-                    <Users size={11} aria-hidden="true" />
-                    <span>已分享 {shareCount} 人</span>
-                  </span>
-                )}
-              </div>
-              <SubscriptionMetaBar sub={sub} totalCount={totalCount} />
-            </div>
-
-            <div className="shrink-0 pt-0.5" onClick={(e) => e.stopPropagation()}>
-              {isMobile ? (
-                <Space size={4}>
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<ExportOutlined />}
-                    aria-label={`导出 ${sub.name} 的订阅链接`}
-                    onClick={exportLinks}
-                  />
-                  {!opts.readonly && (
-                    <Dropdown trigger={['click']} menu={{ items: overflowMenuItems }}>
-                      <Button size="small" icon={<MoreOutlined />} aria-label="更多操作" />
-                    </Dropdown>
-                  )}
-                </Space>
-              ) : (
-                <Space size={6}>
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<ExportOutlined />}
-                    aria-label={`导出 ${sub.name} 的订阅链接`}
-                    onClick={exportLinks}
-                  >
-                    导出链接
-                  </Button>
-                  {!opts.readonly && (
-                    <>
-                      <Button
-                        size="small"
-                        icon={<EditOutlined />}
-                        onClick={() => setEditTarget(sub)}
-                      >
-                        编辑
-                      </Button>
-                      <Dropdown trigger={['click']} menu={{ items: overflowMenuItems }}>
-                        <Button
-                          size="small"
-                          aria-label={`${sub.name} 更多操作`}
-                          icon={<MoreHorizontal size={14} aria-hidden="true" />}
-                        />
-                      </Dropdown>
-                    </>
-                  )}
-                </Space>
+          <div className="min-w-0 flex-1 py-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span
+                className="truncate text-[14px] font-semibold text-[var(--np-text-primary)]"
+                title={sub.name}
+              >
+                {sub.name}
+              </span>
+              {!opts.readonly && !isViewer && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-2 py-0.5 text-[11px] font-normal text-[var(--np-text-secondary)] tabular-nums">
+                  <Users size={11} aria-hidden="true" />
+                  <span>已分享 {shareCount} 人</span>
+                </span>
               )}
             </div>
+            <SubscriptionMetaBar sub={sub} totalCount={totalCount} />
+          </div>
+        ),
+        extra: (
+          <div className="flex shrink-0 items-center gap-1.5 pr-3">
+            {isMobile ? (
+              <>
+                <Button
+                  size="iconSm"
+                  variant="primary"
+                  icon={<ExternalLink className="size-3.5" aria-hidden="true" />}
+                  aria-label={`导出 ${sub.name} 的订阅链接`}
+                  onClick={exportLinks}
+                />
+                {!opts.readonly && (
+                  <DropdownMenu
+                    items={overflowMenuItems}
+                    trigger={
+                      <Button
+                        size="iconSm"
+                        aria-label="更多操作"
+                        icon={<MoreHorizontal className="size-4" aria-hidden="true" />}
+                      />
+                    }
+                  />
+                )}
+              </>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<ExternalLink className="size-3.5" aria-hidden="true" />}
+                  aria-label={`导出 ${sub.name} 的订阅链接`}
+                  onClick={exportLinks}
+                >
+                  导出链接
+                </Button>
+                {!opts.readonly && (
+                  <>
+                    <Button
+                      size="sm"
+                      icon={<Pencil className="size-3.5" aria-hidden="true" />}
+                      onClick={() => setEditTarget(sub)}
+                    >
+                      编辑
+                    </Button>
+                    <DropdownMenu
+                      items={overflowMenuItems}
+                      trigger={
+                        <Button
+                          size="iconSm"
+                          aria-label={`${sub.name} 更多操作`}
+                          icon={<MoreHorizontal className="size-4" aria-hidden="true" />}
+                        />
+                      }
+                    />
+                  </>
+                )}
+              </>
+            )}
           </div>
         ),
         children: <NodeTable sub={sub} />,
       };
     });
   }
-
-  const collapseClassName =
-    '!rounded-lg !border-[var(--np-border-default)] !bg-[var(--np-bg-surface-1)] overflow-hidden';
 
   if (isLoading) {
     return <TableSkeleton rows={4} />;
@@ -634,10 +649,9 @@ export default function SubscriptionsPage() {
               />
             </div>
           ) : (
-            <Collapse
-              defaultActiveKey={mine.map((s) => s.id)}
-              items={buildCollapseItems(mine, { readonly: false })}
-              className={collapseClassName}
+            <Accordion
+              defaultValue={mine.map((s) => s.id)}
+              items={buildAccordionItems(mine, { readonly: false })}
             />
           )}
 
@@ -651,10 +665,9 @@ export default function SubscriptionsPage() {
                 <EmptyState title="暂无分享给你的订阅" />
               </div>
             ) : (
-              <Collapse
-                defaultActiveKey={shared.map((s) => s.id)}
-                items={buildCollapseItems(shared, { readonly: true, useShareToken: true })}
-                className={collapseClassName}
+              <Accordion
+                defaultValue={shared.map((s) => s.id)}
+                items={buildAccordionItems(shared, { readonly: true, useShareToken: true })}
               />
             )}
           </div>
@@ -678,9 +691,9 @@ export default function SubscriptionsPage() {
           }}
         />
 
-        <Modal open={!!linkTarget} footer={null} onCancel={() => setLinkTarget(null)} title="订阅链接" width={580} style={{ maxWidth: '95vw' }}>
+        <Dialog open={!!linkTarget} onClose={() => setLinkTarget(null)} title="订阅链接" width={580}>
           {linkTarget && <LinkTabs formats={linkTarget} />}
-        </Modal>
+        </Dialog>
       </>
     );
   }
@@ -693,7 +706,12 @@ export default function SubscriptionsPage() {
       <PageHeader
         title="订阅管理"
         addLabel="新增订阅"
-        extra={<Button href="/usage" icon={<TeamOutlined />}>使用观测</Button>}
+        extra={
+          <Link href="/usage" className={buttonVariants({ variant: 'default', size: 'md' })}>
+            <Users className="size-3.5" aria-hidden="true" />
+            <span>使用观测</span>
+          </Link>
+        }
         onAdd={() => setCreateOpen(true)}
       />
       {subs.length === 0 ? (
@@ -706,10 +724,9 @@ export default function SubscriptionsPage() {
           />
         </div>
       ) : (
-        <Collapse
-          defaultActiveKey={subs.map((s) => s.id)}
-          items={buildCollapseItems(subs, { readonly: false })}
-          className={collapseClassName}
+        <Accordion
+          defaultValue={subs.map((s) => s.id)}
+          items={buildAccordionItems(subs, { readonly: false })}
         />
       )}
 
@@ -731,28 +748,26 @@ export default function SubscriptionsPage() {
         }}
       />
 
-      <Modal
+      <Dialog
         open={!!shareManagerId}
-        footer={null}
-        onCancel={() => setShareManagerId(null)}
+        onClose={() => setShareManagerId(null)}
         title="分享订阅给用户"
         width={480}
-        style={{ maxWidth: '95vw' }}
       >
         {shareManagerId && (
           <>
             <p className="m-0 text-[13px] text-[var(--np-text-secondary)]">
               被分享的用户将获得专属链接，可导入到客户端使用。取消分享后专属链接立即失效。
             </p>
-            <Divider style={{ margin: '12px 0' }} />
+            <Divider />
             <SubscriptionShareManager subscriptionId={shareManagerId} />
           </>
         )}
-      </Modal>
+      </Dialog>
 
-      <Modal open={!!linkTarget} footer={null} onCancel={() => setLinkTarget(null)} title="订阅链接" width={580} style={{ maxWidth: '95vw' }}>
+      <Dialog open={!!linkTarget} onClose={() => setLinkTarget(null)} title="订阅链接" width={580}>
         {linkTarget && <LinkTabs formats={linkTarget} />}
-      </Modal>
+      </Dialog>
     </>
   );
 }
@@ -771,7 +786,7 @@ function LinkTabs({ formats }: { formats: SubFormat[] }) {
 
   const qrToggle = (value: string, caption?: string) => (
     <div className="text-center">
-      <Button type="link" size="small" onClick={() => setShowQr((v) => !v)}>
+      <Button variant="link" size="sm" onClick={() => setShowQr((v) => !v)}>
         {showQr ? '收起二维码' : '显示二维码'}
       </Button>
       {showQr && (
@@ -784,12 +799,12 @@ function LinkTabs({ formats }: { formats: SubFormat[] }) {
 
   return (
     <Tabs
-      defaultActiveKey={isMobile ? 'v2ray' : 'clash'}
+      defaultValue={isMobile ? 'v2ray' : 'clash'}
       items={formats.map((f) => ({
         key: f.key,
         label: f.label,
         children: f.key === 'hiddify' ? (
-          <Space orientation="vertical" style={{ width: '100%' }} size={16}>
+          <div className="flex w-full flex-col gap-4">
             <p className="m-0 text-[13px] leading-relaxed text-[var(--np-text-secondary)]">
               Hiddify 支持 iOS、Android、Windows、macOS 和 Linux。本入口使用 sing-box JSON，支持 TUIC 和 AnyTLS；sing-box 暂不支持 XHTTP，因此不会包含 XHTTP 节点。
             </p>
@@ -809,11 +824,11 @@ function LinkTabs({ formats }: { formats: SubFormat[] }) {
                 hiddify.com
               </a>
             </div>
-          </Space>
+          </div>
         ) : f.key === 'homeproxy' ? (
           <HomeProxyTab url={f.url} />
         ) : (
-          <Space orientation="vertical" style={{ width: '100%' }} size={16}>
+          <div className="flex w-full flex-col gap-4">
             {FORMAT_DESCRIPTIONS[f.key] && (
               <p className="m-0 text-[13px] leading-relaxed text-[var(--np-text-secondary)]">
                 {FORMAT_DESCRIPTIONS[f.key]}
@@ -821,17 +836,16 @@ function LinkTabs({ formats }: { formats: SubFormat[] }) {
             )}
             <LinkBlock url={f.url} label={f.key === 'xhttp' ? 'Clash / OpenClash XHTTP 链接' : '订阅链接'} />
             {f.modern && f.compatible && (
-              <Collapse
-                size="small"
+              <Accordion
                 items={[
                   {
                     key: 'compatibility',
                     label: '未看到新节点？手动指定与兼容回退',
                     children: (
-                      <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+                      <div className="flex w-full flex-col gap-3">
                         <LinkBlock url={f.modern} label="包含 XHTTP（已确认支持的客户端）" />
                         <LinkBlock url={f.compatible} label="兼容 / 回退链接（不含新 XHTTP CDN 节点）" />
-                      </Space>
+                      </div>
                     ),
                   },
                 ]}
@@ -847,7 +861,7 @@ function LinkTabs({ formats }: { formats: SubFormat[] }) {
             ) : (
               qrToggle(f.url, f.key === 'xhttp' ? '扫码导入 Clash / OpenClash' : undefined)
             )}
-          </Space>
+          </div>
         ),
       }))}
     />
@@ -880,7 +894,7 @@ const HOMEPROXY_RULE_STAGES = [
 
 function HomeProxyTab({ url }: { url: string }) {
   return (
-    <Space orientation="vertical" style={{ width: '100%' }} size={16}>
+    <div className="flex w-full flex-col gap-4">
       <p className="m-0 text-[13px] leading-relaxed text-[var(--np-text-secondary)]">
         {FORMAT_DESCRIPTIONS['homeproxy']}
       </p>
@@ -988,6 +1002,6 @@ function HomeProxyTab({ url }: { url: string }) {
           规则集每日自动更新（geosite-cn、geoip-cn、Netflix、YouTube 等）；AI 服务规则随订阅刷新更新
         </span>
       </div>
-    </Space>
+    </div>
   );
 }

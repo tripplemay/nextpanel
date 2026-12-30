@@ -1,12 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Spin, Result, Button, Typography } from 'antd';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { wxWorkApi } from '@/lib/api';
-
-const { Text } = Typography;
+import { Button } from '@/components/ui/button';
+import { Result, Spinner } from '@/components/ui/display';
 
 export default function WxWorkBindCallbackPage() {
   const router = useRouter();
@@ -29,11 +28,12 @@ export default function WxWorkBindCallbackPage() {
     }
 
     window.history.replaceState(null, '', window.location.pathname);
-    wxWorkApi.bind(code, state)
+    wxWorkApi
+      .bind(code, state)
       .then((res) => {
         setWxName(res.data.wxWorkName);
         setStatus('success');
-        qc.invalidateQueries({ queryKey: ['wxwork-bind-status'] });
+        void qc.invalidateQueries({ queryKey: ['wxwork-bind-status'] });
       })
       .catch((err) => {
         const msg = err.response?.data?.message ?? '绑定失败';
@@ -44,21 +44,21 @@ export default function WxWorkBindCallbackPage() {
 
   if (status === 'loading') {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Spin size="large" tip="正在绑定..." />
+      <div className="flex min-h-screen items-center justify-center bg-[var(--np-bg-canvas)] p-6">
+        <Spinner size="lg" label="正在绑定..." />
       </div>
     );
   }
 
   if (status === 'success') {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div className="flex min-h-screen items-center justify-center bg-[var(--np-bg-canvas)] p-6">
         <Result
           status="success"
           title="绑定成功"
-          subTitle={<Text>已绑定企业微信账号：{wxName}</Text>}
+          subTitle={`已绑定企业微信账号：${wxName}`}
           extra={
-            <Button type="primary" onClick={() => router.push('/settings/account')}>
+            <Button variant="primary" onClick={() => router.push('/settings/account')}>
               返回账户设置
             </Button>
           }
@@ -68,13 +68,13 @@ export default function WxWorkBindCallbackPage() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div className="flex min-h-screen items-center justify-center bg-[var(--np-bg-canvas)] p-6">
       <Result
         status="error"
         title="绑定失败"
-        subTitle={<Text type="secondary">{errorMsg}</Text>}
+        subTitle={errorMsg}
         extra={
-          <Button type="primary" onClick={() => router.push('/settings/account')}>
+          <Button variant="primary" onClick={() => router.push('/settings/account')}>
             返回账户设置
           </Button>
         }

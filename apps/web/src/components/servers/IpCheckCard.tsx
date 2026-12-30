@@ -1,6 +1,10 @@
 'use client';
 
-import { Button, Collapse, Skeleton, Tooltip } from 'antd';
+import { Button } from '@/components/ui/button';
+import { Accordion } from '@/components/ui/disclosure';
+import { Skeleton } from '@/components/ui/display';
+import { Tooltip } from '@/components/ui/overlays';
+import { cn } from '@/lib/utils';
 import {
   RefreshCw,
   ShieldCheck,
@@ -94,7 +98,7 @@ function UnlockTile({
         <span className="truncate text-[12px] font-medium text-[var(--np-text-primary)]">{name}</span>
       </div>
       {!value ? (
-        <Skeleton.Input size="small" style={{ width: 52, height: 18 }} active={isChecking} />
+        <Skeleton className={cn('h-[18px] w-[52px] shrink-0', !isChecking && 'animate-none')} />
       ) : (
         <div className="flex shrink-0 items-center gap-1.5">
           {region && (
@@ -296,7 +300,7 @@ function RouteOutboundList({ outbound }: { outbound: OutboundNode[] }) {
       ),
   }));
 
-  return <Collapse size="small" ghost items={items} />;
+  return <Accordion ghost items={items} />;
 }
 
 export default function IpCheckCard({ serverId }: Props) {
@@ -329,7 +333,7 @@ export default function IpCheckCard({ serverId }: Props) {
   const cardExtra = (
     <Tooltip title="重新检测全部">
       <Button
-        size="small"
+        size="sm"
         icon={<RefreshCw size={13} className={triggerMutation.isPending || isChecking ? 'animate-spin' : undefined} />}
         loading={triggerMutation.isPending || isChecking}
         onClick={() => triggerMutation.mutate()}
@@ -342,7 +346,12 @@ export default function IpCheckCard({ serverId }: Props) {
   if (isLoading) {
     return (
       <AppCard title="IP 质量检测" size="small" extra={cardExtra}>
-        <Skeleton active paragraph={{ rows: 8 }} />
+        <div className="flex flex-col gap-2.5">
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-4 w-3/5" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-28 w-full" />
+        </div>
       </AppCard>
     );
   }
@@ -353,8 +362,8 @@ export default function IpCheckCard({ serverId }: Props) {
         <div className="py-6 text-center">
           <div className="text-[13px] text-[var(--np-text-muted)]">尚未检测</div>
           <Button
-            type="primary"
-            style={{ marginTop: 12 }}
+            variant="primary"
+            className="mt-3"
             loading={triggerMutation.isPending}
             onClick={() => triggerMutation.mutate()}
           >
@@ -380,7 +389,7 @@ export default function IpCheckCard({ serverId }: Props) {
                   label={check.ipType === 'RESIDENTIAL' ? '原生 IP' : '机房 IP'}
                 />
               ) : (
-                <Skeleton.Input size="small" style={{ width: 64, height: 18 }} active={isChecking} />
+                <Skeleton className={cn('mt-0.5 h-[18px] w-16', !isChecking && 'animate-none')} />
               )}
             </div>
           </div>
@@ -395,7 +404,7 @@ export default function IpCheckCard({ serverId }: Props) {
                   {check.org ? ` · ${check.org}` : ''}
                 </div>
               ) : (
-                <Skeleton.Input size="small" style={{ width: 120, height: 18 }} active={isChecking} />
+                <Skeleton className={cn('mt-0.5 h-[18px] w-[120px]', !isChecking && 'animate-none')} />
               )}
             </div>
           </div>
@@ -410,7 +419,7 @@ export default function IpCheckCard({ serverId }: Props) {
                   {check.city ? ` · ${check.city}` : ''}
                 </div>
               ) : (
-                <Skeleton.Input size="small" style={{ width: 96, height: 18 }} active={isChecking} />
+                <Skeleton className={cn('mt-0.5 h-[18px] w-24', !isChecking && 'animate-none')} />
               )}
             </div>
           </div>
@@ -522,7 +531,11 @@ export default function IpCheckCard({ serverId }: Props) {
               去程（中国 → 节点）
             </div>
             {isChecking ? (
-              <Skeleton active paragraph={{ rows: 4 }} />
+              <div className="flex flex-col gap-2">
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+              </div>
             ) : routeData?.inbound && routeData.inbound.length > 0 ? (
               <RouteInboundHeatmap inbound={routeData.inbound} />
             ) : (
@@ -542,7 +555,12 @@ export default function IpCheckCard({ serverId }: Props) {
               )}
             </div>
             {isChecking ? (
-              <Skeleton active paragraph={{ rows: 5 }} />
+              <div className="flex flex-col gap-2">
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-4/5" />
+              </div>
             ) : routeData?.outbound && routeData.outbound.length > 0 ? (
               <RouteOutboundList outbound={routeData.outbound} />
             ) : (

@@ -1,97 +1,82 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { App, Table, Tag, Typography, Select, Space, Spin, Empty, theme } from 'antd';
+import { Fragment, useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, ChevronDown, ChevronRight as ChevronRightIcon } from 'lucide-react';
+import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
 import { auditApi, operationLogsApi } from '@/lib/api';
 import type { AuditLog, OperationLogDetail } from '@/types/api';
-import type { ColumnType } from 'antd/es/table';
 import PageHeader from '@/components/common/PageHeader';
-import AppCard from '@/components/common/AppCard';
-import { TableSkeleton } from '@/components/common/skeletons';
 import EmptyState from '@/components/common/EmptyState';
+import LogTerminal from '@/components/common/LogTerminal';
+import { TableSkeleton } from '@/components/common/skeletons';
 import { useIsMobile } from '@/hooks/useIsMobile';
-import { useThemeTokens } from '@/theme/ThemeContext';
+import { Badge, Empty, Spinner, type BadgeProps } from '@/components/ui/display';
+import { Select } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
 
-const { Text } = Typography;
-
-// Actions that may have associated SSH terminal logs
 const SSH_LOG_ACTIONS = new Set(['CREATE', 'UPDATE', 'DELETE', 'DEPLOY']);
 
 const ACTION_OPTIONS = [
-  { value: '', label: '全部' },
-  { value: 'CREATE', label: 'CREATE' },
-  { value: 'UPDATE', label: 'UPDATE' },
-  { value: 'DELETE', label: 'DELETE' },
-  { value: 'LOGIN', label: 'LOGIN' },
-  { value: 'LOGOUT', label: 'LOGOUT' },
-  { value: 'DEPLOY', label: 'DEPLOY' },
-  { value: 'ROLLBACK', label: 'ROLLBACK' },
-  { value: 'SSH_TEST', label: 'SSH_TEST' },
+  { value: '', label: '全部动作' },
+  { value: 'CREATE', label: '创建' },
+  { value: 'UPDATE', label: '更新' },
+  { value: 'DELETE', label: '删除' },
+  { value: 'LOGIN', label: '登录' },
+  { value: 'LOGOUT', label: '退出' },
+  { value: 'DEPLOY', label: '部署' },
+  { value: 'ROLLBACK', label: '回滚' },
+  { value: 'SSH_TEST', label: 'SSH 测试' },
   { value: 'CREDENTIAL_READ', label: '查看凭据' },
 ];
 
-const ACTION_COLOR: Record<string, string> = {
-  CREATE: 'green',
-  UPDATE: 'blue',
-  DELETE: 'red',
-  LOGIN: 'cyan',
-  LOGOUT: 'default',
-  DEPLOY: 'purple',
-  ROLLBACK: 'orange',
-  SSH_TEST: 'geekblue',
-  CREDENTIAL_READ: 'volcano',
+const ACTION_LABEL: Record<string, string> = {
+  CREATE: '创建',
+  UPDATE: '更新',
+  DELETE: '删除',
+  LOGIN: '登录',
+  LOGOUT: '退出',
+  DEPLOY: '部署',
+  ROLLBACK: '回滚',
+  SSH_TEST: 'SSH 测试',
+  CREDENTIAL_READ: '查看凭据',
 };
 
-// ── SSH log pane (lazy-loaded) ────────────────────────────────────────────────
+const ACTION_VARIANT: Record<string, BadgeProps['variant']> = {
+  CREATE: 'success',
+  UPDATE: 'accent',
+  DELETE: 'error',
+  LOGIN: 'info',
+  LOGOUT: 'neutral',
+  DEPLOY: 'accent',
+  ROLLBACK: 'warning',
+  SSH_TEST: 'info',
+  CREDENTIAL_READ: 'warning',
+};
+
+const QUICK_FILTER_ACTIONS = ['', 'CREATE', 'UPDATE', 'DELETE', 'DEPLOY', 'CREDENTIAL_READ'];
 
 function SshLogPane({ correlationId }: { correlationId: string }) {
-  const tokens = useThemeTokens();
   const { data, isLoading } = useQuery<OperationLogDetail | null>({
     queryKey: ['operation-log-correlation', correlationId],
     queryFn: () => operationLogsApi.getByCorrelationId(correlationId).then((r) => r.data),
     staleTime: 60_000,
   });
 
-  if (isLoading) return <Spin size="small" style={{ margin: '8px 0' }} />;
+  if (isLoading) return <Spinner size="sm" label="加载 SSH 日志..." className="my-2" />;
   if (!data?.log) {
-    return <Text type="secondary" style={{ fontSize: 12 }}>暂无 SSH 日志</Text>;
+    return <span className="text-[12px] text-[var(--np-text-muted)]">暂无 SSH 日志</span>;
   }
 
-  const lines = data.log.split('\n');
   return (
-    <div
-      style={{
-        background: tokens.logBg,
-        color: tokens.logText,
-        fontFamily: 'monospace',
-        fontSize: 12,
-        padding: 12,
-        borderRadius: 4,
-        maxHeight: 360,
-        overflowY: 'auto',
-        lineHeight: 1.7,
-      }}
-    >
-      {lines.map((line, i) => {
-        const isError = line.includes('error') || line.includes('Error') || line.includes('失败');
-        const isSuccess =
-          line.includes('成功') ||
-          line.includes('completed') ||
-          line.includes('OK') ||
-          line.includes('已停止') ||
-          line.includes('已删除');
-        return (
-          <div key={i} style={{ color: isError ? tokens.logError : isSuccess ? tokens.logSuccess : tokens.logText }}>
-            {line}
-          </div>
-        );
-      })}
-    </div>
+    <LogTerminal
+      lines={data.log.split('\n')}
+      minHeight={80}
+      maxHeight={360}
+      style={{ fontSize: 12, padding: 12 }}
+    />
   );
 }
-
-// ── Shared helpers ────────────────────────────────────────────────────────────
 
 function hasDiff(record: AuditLog): boolean {
   return (
@@ -106,172 +91,276 @@ function hasSshLog(record: AuditLog): boolean {
   return record.resource === 'node' && SSH_LOG_ACTIONS.has(record.action) && !!record.correlationId;
 }
 
-// ── Expanded row content ──────────────────────────────────────────────────────
-
 function ExpandedRowContent({ record }: { record: AuditLog }) {
-  const { token } = theme.useToken();
-
   if (!hasDiff(record) && !hasSshLog(record)) {
-    return <Empty description="暂无详情" image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ margin: '8px 0' }} />;
+    return <Empty description="暂无详情" className="py-3" />;
   }
 
   return (
-    <Space direction="vertical" style={{ width: '100%' }} size={12}>
+    <div className="flex flex-col gap-3">
       {hasDiff(record) && (
         <div>
-          <Text strong type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+          <div className="mb-1.5 text-[12px] font-medium text-[var(--np-text-secondary)]">
             变更详情
-          </Text>
-          <pre
-            style={{
-              background: token.colorFillQuaternary,
-              border: `1px solid ${token.colorBorderSecondary}`,
-              borderRadius: 4,
-              padding: 10,
-              fontSize: 12,
-              maxHeight: 240,
-              overflowY: 'auto',
-              margin: 0,
-            }}
-          >
+          </div>
+          <pre className="m-0 max-h-[240px] overflow-y-auto rounded-[6px] border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] p-2.5 font-mono text-[12px] leading-relaxed text-[var(--np-text-primary)]">
             {JSON.stringify(record.diff, null, 2)}
           </pre>
         </div>
       )}
       {hasSshLog(record) && (
         <div>
-          <Text strong type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+          <div className="mb-1.5 text-[12px] font-medium text-[var(--np-text-secondary)]">
             SSH 执行日志
-          </Text>
+          </div>
           <SshLogPane correlationId={record.correlationId!} />
         </div>
       )}
-    </Space>
+    </div>
   );
 }
 
-// ── Page ─────────────────────────────────────────────────────────────────────
-
 export default function AuditLogsPage() {
-  const { message } = App.useApp();
   const { isMobile } = useIsMobile();
   const [page, setPage] = useState(1);
   const [actionFilter, setActionFilter] = useState('');
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const pageSize = 20;
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['audit-logs', page, actionFilter],
     queryFn: () =>
-      auditApi
-        .list(page, pageSize, actionFilter || undefined)
-        .then((r) => r.data),
+      auditApi.list(page, pageSize, actionFilter || undefined).then((r) => r.data),
     staleTime: 5 * 60 * 1000,
   });
 
   useEffect(() => {
-    if (isError) void message.error('加载审计日志失败');
-  }, [isError, message]);
+    if (isError) toast.error('加载审计日志失败');
+  }, [isError]);
 
-  const columns: ColumnType<AuditLog>[] = (isMobile
-    ? [
-        { title: '操作人', width: 90, render: (_: unknown, r: AuditLog) => r.actor?.username ?? '—' },
-        { title: '动作', dataIndex: 'action', width: 90, render: (a: string) => <Tag color={ACTION_COLOR[a] ?? 'default'} style={{ fontFamily: 'monospace' }}>{a}</Tag> },
-        { title: '资源', dataIndex: 'resource', width: 90 },
-        { title: '时间', dataIndex: 'timestamp', render: (v: string) => new Date(v).toLocaleString('zh-CN') },
-      ]
-    : [
-    {
-      title: '操作人',
-      width: 120,
-      render: (_: unknown, r: AuditLog) => r.actor?.username ?? '—',
-    },
-    {
-      title: '动作',
-      dataIndex: 'action',
-      width: 110,
-      render: (a: string) => (
-        <Tag color={ACTION_COLOR[a] ?? 'default'} style={{ fontFamily: 'monospace' }}>
-          {a}
-        </Tag>
-      ),
-    },
-    { title: '资源类型', dataIndex: 'resource', width: 110 },
-    {
-      title: '资源 ID',
-      dataIndex: 'resourceId',
-      width: 120,
-      render: (v: string | null) =>
-        v ? <Text code style={{ fontSize: 11 }}>{v.slice(0, 8)}</Text> : '—',
-    },
-    {
-      title: 'IP',
-      dataIndex: 'ip',
-      width: 140,
-      render: (v: string | null) => v ?? '—',
-    },
-    {
-      title: '时间',
-      dataIndex: 'timestamp',
-      render: (v: string) => new Date(v).toLocaleString('zh-CN'),
-    },
-  ]) as ColumnType<AuditLog>[];
+  const rows = data?.data ?? [];
+  const total = data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const colSpan = isMobile ? 5 : 7;
 
-  const rowExpandable = (record: AuditLog) => hasDiff(record) || hasSshLog(record);
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   return (
     <>
       <PageHeader
         title="审计日志"
         extra={
-          <Select
-            style={{ width: 160 }}
-            placeholder="筛选动作类型"
-            value={actionFilter}
-            onChange={(v) => {
-              setActionFilter(v);
-              setPage(1);
-            }}
-            options={ACTION_OPTIONS}
-          />
+          <div className="w-[160px]">
+            <Select
+              ariaLabel="筛选动作类型"
+              value={actionFilter}
+              placeholder="筛选动作类型"
+              onValueChange={(v) => {
+                setActionFilter(v ?? '');
+                setPage(1);
+              }}
+              options={ACTION_OPTIONS}
+            />
+          </div>
         }
       />
-      <AppCard>
-        {isLoading && !data ? (
-          <TableSkeleton />
-        ) : (
-          <Table<AuditLog>
-            rowKey="id"
-            loading={isLoading}
-            dataSource={data?.data}
-            columns={columns}
-            scroll={{ x: 'max-content' }}
-            expandable={{
-              expandedRowRender: (record) => <ExpandedRowContent record={record} />,
-              rowExpandable,
-            }}
-            locale={{
-              emptyText: (
-                <EmptyState
-                  title="暂无审计日志"
-                  description={actionFilter ? '当前筛选条件下没有记录' : '还没有任何操作记录'}
-                  actionLabel={actionFilter ? '清除筛选' : undefined}
-                  onAction={actionFilter ? () => { setActionFilter(''); setPage(1); } : undefined}
-                />
-              ),
-            }}
-            pagination={{
-              current: page,
-              pageSize,
-              total: data?.total,
-              onChange: (p) => {
-                setPage(p);
-              },
-              showTotal: (total) => `共 ${total} 条`,
-            }}
-            size="middle"
+
+      {/* 轻量快捷动作筛选胶囊（核心记录保持高密度可扫描表格） */}
+      <div
+        role="group"
+        aria-label="快捷筛选动作"
+        className="mb-3 flex flex-wrap items-center gap-1.5"
+      >
+        {QUICK_FILTER_ACTIONS.map((code) => {
+          const active = actionFilter === code;
+          return (
+            <button
+              key={code || 'all'}
+              type="button"
+              aria-pressed={active}
+              onClick={() => {
+                setActionFilter(code);
+                setPage(1);
+              }}
+              className={cn(
+                'cursor-pointer rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors',
+                active
+                  ? 'border-[var(--np-accent)] bg-[var(--np-accent-subtle)] text-[var(--np-accent)]'
+                  : 'border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] text-[var(--np-text-secondary)] hover:border-[var(--np-border-strong)] hover:text-[var(--np-text-primary)]',
+              )}
+            >
+              {code ? (ACTION_LABEL[code] ?? code) : '全部'}
+            </button>
+          );
+        })}
+      </div>
+
+      {isLoading && !data ? (
+        <TableSkeleton />
+      ) : rows.length === 0 ? (
+        <div className="rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)]">
+          <EmptyState
+            title="暂无审计日志"
+            description={actionFilter ? '当前筛选条件下没有记录' : '还没有任何操作记录'}
+            actionLabel={actionFilter ? '清除筛选' : undefined}
+            onAction={
+              actionFilter
+                ? () => {
+                    setActionFilter('');
+                    setPage(1);
+                  }
+                : undefined
+            }
           />
-        )}
-      </AppCard>
+        </div>
+      ) : (
+        <div className="w-full overflow-hidden rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)]">
+          <div className="w-full overflow-x-auto">
+            <table
+              aria-label="审计日志列表"
+              className="w-full border-collapse text-left text-[12.5px] text-[var(--np-text-primary)]"
+            >
+              <thead>
+                <tr className="border-b border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)]">
+                  <th className="w-9 px-2 py-2.5" aria-label="展开" />
+                  <th className="whitespace-nowrap px-3 py-2.5 text-[12px] font-medium text-[var(--np-text-secondary)]">
+                    操作人
+                  </th>
+                  <th className="whitespace-nowrap px-3 py-2.5 text-[12px] font-medium text-[var(--np-text-secondary)]">
+                    动作
+                  </th>
+                  <th className="whitespace-nowrap px-3 py-2.5 text-[12px] font-medium text-[var(--np-text-secondary)]">
+                    {isMobile ? '资源' : '资源类型'}
+                  </th>
+                  {!isMobile && (
+                    <>
+                      <th className="whitespace-nowrap px-3 py-2.5 text-[12px] font-medium text-[var(--np-text-secondary)]">
+                        资源 ID
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2.5 text-[12px] font-medium text-[var(--np-text-secondary)]">
+                        IP
+                      </th>
+                    </>
+                  )}
+                  <th className="whitespace-nowrap px-3 py-2.5 text-[12px] font-medium text-[var(--np-text-secondary)]">
+                    时间
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((record) => {
+                  const expandable = hasDiff(record) || hasSshLog(record);
+                  const expanded = expandedIds.has(record.id);
+                  return (
+                    <Fragment key={record.id}>
+                      <tr className="border-b border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-1)] last:border-b-0 transition-colors hover:bg-[var(--np-bg-surface-2)]">
+                        <td className="px-2 py-1.5 text-center">
+                          {expandable && (
+                            <button
+                              type="button"
+                              aria-label={expanded ? '收起详情' : '展开详情'}
+                              aria-expanded={expanded}
+                              onClick={() => toggleExpand(record.id)}
+                              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[5px] text-[var(--np-text-muted)] transition-colors hover:bg-[var(--np-bg-surface-3)] hover:text-[var(--np-text-primary)]"
+                            >
+                              {expanded ? (
+                                <ChevronDown className="size-3.5" aria-hidden="true" />
+                              ) : (
+                                <ChevronRightIcon className="size-3.5" aria-hidden="true" />
+                              )}
+                            </button>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-[var(--np-text-primary)]">
+                          {record.actor?.username ?? '—'}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-1.5">
+                          <Badge
+                            variant={ACTION_VARIANT[record.action] ?? 'neutral'}
+                            title={record.action}
+                          >
+                            {ACTION_LABEL[record.action] ?? record.action}
+                          </Badge>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-[var(--np-text-secondary)]">
+                          {record.resource}
+                        </td>
+                        {!isMobile && (
+                          <>
+                            <td className="whitespace-nowrap px-3 py-1.5">
+                              {record.resourceId ? (
+                                <code
+                                  title={record.resourceId}
+                                  className="inline-block max-w-[140px] truncate rounded-[4px] border border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-2)] px-1.5 py-0.5 align-middle font-mono text-[11px] text-[var(--np-text-secondary)]"
+                                >
+                                  {record.resourceId.length > 16
+                                    ? `${record.resourceId.slice(0, 8)}…`
+                                    : record.resourceId}
+                                </code>
+                              ) : (
+                                <span className="text-[var(--np-text-muted)]">—</span>
+                              )}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-1.5 font-mono text-[12px] text-[var(--np-text-secondary)] tabular-nums">
+                              {record.ip ?? '—'}
+                            </td>
+                          </>
+                        )}
+                        <td className="whitespace-nowrap px-3 py-1.5 font-mono text-[12px] text-[var(--np-text-secondary)] tabular-nums">
+                          {new Date(record.timestamp).toLocaleString('zh-CN')}
+                        </td>
+                      </tr>
+                      {expandable && expanded && (
+                        <tr className="border-b border-[var(--np-border-subtle)] bg-[var(--np-bg-canvas)] last:border-b-0">
+                          <td colSpan={colSpan} className="px-4 py-3">
+                            <ExpandedRowContent record={record} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--np-border-subtle)] bg-[var(--np-bg-surface-1)] px-3 py-2 text-[12px] text-[var(--np-text-secondary)] tabular-nums">
+            <span>共 {total} 条</span>
+            {pageCount > 1 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="上一页"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] text-[var(--np-text-secondary)] transition-colors hover:border-[var(--np-border-strong)] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft size={14} aria-hidden="true" />
+                </button>
+                <span className="min-w-[54px] text-center font-mono text-[12px] text-[var(--np-text-primary)]">
+                  {page} / {pageCount}
+                </span>
+                <button
+                  type="button"
+                  aria-label="下一页"
+                  disabled={page >= pageCount}
+                  onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] text-[var(--np-text-secondary)] transition-colors hover:border-[var(--np-border-strong)] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronRight size={14} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Collapse } from 'antd';
 import {
   BadgeDollarSign,
   ExternalLink,
@@ -17,6 +16,7 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import PageHeader from '@/components/common/PageHeader';
 import { CardGridSkeleton } from '@/components/common/skeletons';
 import EmptyState from '@/components/common/EmptyState';
+import { Accordion } from '@/components/ui/disclosure';
 import { cn } from '@/lib/utils';
 
 type CategoryTheme = { accent: string; icon: React.ReactNode };
@@ -123,7 +123,7 @@ export default function RecommendsPage() {
     [visibleCategories, collapsedIds],
   );
 
-  const collapseItems = visibleCategories.map((cat, index) => {
+  const accordionItems = visibleCategories.map((cat, index) => {
     const recommends = cat.recommends
       .map((r) => r.recommend)
       .sort((a, b) => {
@@ -146,7 +146,7 @@ export default function RecommendsPage() {
           </span>
           <span className="truncate text-[14px] font-semibold text-[var(--np-text-primary)]">{cat.name}</span>
           {cat.description && !isMobile && (
-            <span className="truncate text-[12px] text-[var(--np-text-muted)]">{cat.description}</span>
+            <span className="truncate text-[12px] font-normal text-[var(--np-text-muted)]">{cat.description}</span>
           )}
           <span className="ml-auto shrink-0 rounded-full border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--np-text-secondary)] tabular-nums">
             {recommends.length} 个推荐
@@ -163,7 +163,6 @@ export default function RecommendsPage() {
                 className="flex h-full flex-col overflow-hidden rounded-[8px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] transition-colors duration-150 hover:border-[var(--np-border-strong)]"
                 style={{ boxShadow: 'var(--np-shadow-card)' }}
               >
-                {/* Clean top accent stripe clipped safely by overflow-hidden */}
                 <div className="h-[2px] w-full shrink-0" style={{ background: theme.accent }} aria-hidden="true" />
                 <div className="flex flex-1 flex-col p-4">
                   <div className="mb-3 flex items-center gap-2.5">
@@ -203,7 +202,7 @@ export default function RecommendsPage() {
                     href={rec.link}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[6px] bg-[var(--np-accent-solid-bg)] px-3 text-[13px] font-medium text-white no-underline transition-opacity duration-150 hover:opacity-92 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--np-accent)]"
+                    className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[6px] bg-[var(--np-accent-solid-bg)] px-3 text-[13px] font-medium text-white no-underline transition-opacity duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--np-accent)]"
                   >
                     <span>购买</span>
                     <ExternalLink className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
@@ -274,14 +273,14 @@ export default function RecommendsPage() {
           />
         </div>
       ) : (
-        <Collapse
-          activeKey={activeKeys}
-          onChange={(keys) => {
-            const activeSet = new Set(Array.isArray(keys) ? keys : [keys]);
+        <Accordion
+          multiple
+          value={activeKeys}
+          onValueChange={(nextKeys) => {
+            const activeSet = new Set(nextKeys);
             setCollapsedIds(visibleCategories.map((c) => c.id).filter((id) => !activeSet.has(id)));
           }}
-          items={collapseItems}
-          style={{ background: 'transparent', borderColor: 'var(--np-border-default)' }}
+          items={accordionItems}
         />
       )}
     </>

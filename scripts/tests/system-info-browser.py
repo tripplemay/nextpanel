@@ -65,7 +65,7 @@ with sync_playwright() as p:
             def load():
                 page.goto(base + '/servers/hardware')
                 page.wait_for_load_state('networkidle')
-                return page.locator('.ant-card').filter(has=page.locator('.ant-card-head-title', has_text='硬件与系统'))
+                return page.locator('section').filter(has=page.locator('h3', has_text='硬件与系统'))
 
             card = load()
             expect(card.get_by_text('采集正常', exact=True)).to_be_visible()

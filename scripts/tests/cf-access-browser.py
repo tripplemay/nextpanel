@@ -71,7 +71,7 @@ with sync_playwright() as p:
 
         def edit():
             if width < 768:
-                page.locator('button').filter(has=page.locator('svg[data-icon="more"]')).click()
+                page.get_by_role('button', name='更多操作').click()
                 page.get_by_role('menuitem', name='编辑').click()
             else:
                 page.locator('button').filter(has_text=re.compile(r'编\s*辑')).click()
@@ -88,9 +88,9 @@ with sync_playwright() as p:
         page.locator('#cfPreferredIps').press('Enter')
         page.locator('#cfPreferredIps').press('Escape')
         page.get_by_label('检查 CF 节点').click()
-        page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter(has_text='Telecom fixture — cdn.example.com').click()
+        page.get_by_role('option').filter(has_text='Telecom fixture — cdn.example.com').click()
         page.get_by_label('检查 CF 接入地址').click()
-        page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter(has_text='104.16.0.1').click()
+        page.get_by_role('option').filter(has_text='104.16.0.1').click()
         check_button = page.get_by_role('button', name='检查所选线路与源站风险')
         check_button.click()
         expect(page.get_by_text('源站隐藏：未验收', exact=True)).to_be_visible()
@@ -110,8 +110,8 @@ with sync_playwright() as p:
         assert mutations[-1]['cfOnly'] is True and mutations[-1]['cfPreferredIps'] == ['104.16.0.1']
         edit()
         expect(page.get_by_role('switch', name='严格 CF-only', exact=True)).to_be_disabled()
-        field = page.locator('.ant-form-item').filter(has_text='优选 CF IP（按优先顺序，最多 3 个）')
-        field.locator('.ant-select-selection-item-remove').click()
+        field = page.locator('[data-slot="field"]').filter(has_text='优选 CF IP（按优先顺序，最多 3 个）')
+        field.get_by_role('button', name='移除 104.16.0.1').click()
         page.get_by_role('button', name=re.compile(r'^保\s*存$')).click()
         expect(page.get_by_role('dialog')).to_be_hidden()
         assert mutations[-1]['cfOnly'] is True and mutations[-1]['cfPreferredIps'] == []
@@ -119,10 +119,10 @@ with sync_playwright() as p:
         page.get_by_role('switch', name='CF 自动优选', exact=True).click()
         expect(page.locator('#cfPreferredIps')).to_have_count(0)
         page.get_by_label('检查 CF 节点').click()
-        page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter(has_text='Telecom fixture — cdn.example.com').click()
+        page.get_by_role('option').filter(has_text='Telecom fixture — cdn.example.com').click()
         expect(page.get_by_text('后台自动维护未开启，当前仅使用已有安全候选/默认 CDN', exact=True)).to_be_visible()
         expect(page.get_by_text(re.compile('缺少新鲜候选的地区：无'))).to_be_visible()
-        expect(page.locator('.ant-select-dropdown:visible')).to_have_count(0)
+        expect(page.get_by_role('listbox')).to_have_count(0)
         expect(page.get_by_text('Only literal Cloudflare IPv4/IPv6 addresses are allowed', exact=True)).to_have_count(0)
         page.get_by_text('后台自动维护未开启，当前仅使用已有安全候选/默认 CDN', exact=True).scroll_into_view_if_needed()
         page.screenshot(path=str(output / f'cf-auto-{width}.png'), full_page=True)
@@ -145,7 +145,7 @@ with sync_playwright() as p:
         expect(page.get_by_text('当前选择不符合严格 CF-only', exact=True)).to_be_visible()
         page.get_by_role('button', name=re.compile(r'^保\s*存$')).click()
         expect(page.get_by_role('dialog')).to_be_visible()
-        expect(page.locator('.ant-form-item-explain-error').filter(has_text='外部节点')).to_be_visible()
+        expect(page.get_by_role('alert').filter(has_text='外部节点').first).to_be_visible()
         assert len(mutations) == before_mutations
         page.get_by_role('switch', name='严格 CF-only', exact=True).click()
         page.get_by_role('button', name=re.compile(r'^保\s*存$')).click()

@@ -83,12 +83,12 @@ with sync_playwright() as p:
         assert box['x'] >= 0 and box['x'] + box['width'] <= width + 1
         stored = page.evaluate('JSON.stringify({...localStorage}) + JSON.stringify({...sessionStorage})')
         assert 'proxy-secret' not in stored and 'current-password' not in stored
-        dialog.locator('.ant-modal-footer button').last.click()
+        dialog.get_by_role('button', name='关闭', exact=True).last.click()
         expect(page.get_by_role('dialog')).to_have_count(0)
         page.get_by_role('button', name='查看节点凭据').click()
         expect(page.get_by_label('确认当前密码')).to_have_value('')
         expect(page.get_by_label('password', exact=True)).to_have_count(0)
-        page.get_by_role('button', name='Close', exact=True).click()
+        page.get_by_role('dialog').get_by_role('button', name='关闭', exact=True).click()
         expect(page.get_by_role('dialog')).to_have_count(0)
         if width == 1440:
             print('START credential expiry clock check', flush=True)

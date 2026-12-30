@@ -67,7 +67,7 @@ with sync_playwright() as p:
         page.route('**/*', handle)
         page.goto(base + '/servers')
         page.wait_for_load_state('networkidle')
-        header = page.locator('.ant-collapse-header').filter(has_text='部署资源核对')
+        header = page.get_by_role('button', name=re.compile('部署资源核对'))
         expect(header).to_contain_text('待清理 1 / 待核对 1 / 待退役 1')
         header.click()
         expect(page.get_by_text('需人工核对', exact=True)).to_be_visible()
@@ -79,17 +79,17 @@ with sync_playwright() as p:
         expect(page.get_by_text('等待重试', exact=True)).to_be_visible()
         assert mutations == ['/api/resources/cleanup/cleanup/retry']
         page.get_by_label('待核对服务器').click()
-        page.locator('.ant-select-item-option').filter(has_text='Retired entry').click()
+        page.get_by_role('option').filter(has_text='Retired entry').click()
         page.get_by_role('button', name='只读核对', exact=True).click()
         expect(page.get_by_text('资源核对完成；不会自动停止归属不明的服务', exact=True)).to_be_visible()
         assert mutations[-1] == '/api/resources/servers/retired/scan'
         page.get_by_role('button', name='移出列表', exact=True).click()
-        expect(page.locator('.ant-modal-confirm-title').filter(has_text='移出列表并保留清理任务？')).to_be_visible()
+        expect(page.get_by_role('alertdialog').filter(has_text='移出列表并保留清理任务？')).to_be_visible()
         expect(page.get_by_text('Final inventory unavailable', exact=False).last).to_be_visible()
         page.get_by_role('button', name='移出并继续清理', exact=True).click()
         expect(page.get_by_role('button', name='移出列表', exact=True)).to_have_count(0)
         assert mutations[-1] == '/api/servers/pending'
-        expect(page.locator('.ant-modal-confirm-title')).to_be_hidden()
+        expect(page.get_by_role('alertdialog')).to_be_hidden()
         page.keyboard.press('Escape')
         page.evaluate('window.scrollTo(0, 0)')
         page.screenshot(path=str(output / f'resource-lifecycle-{width}.png'), full_page=True)
@@ -98,7 +98,7 @@ with sync_playwright() as p:
         state['fail_list'] = True
         page.reload()
         page.wait_for_load_state('networkidle')
-        page.locator('.ant-collapse-header').filter(has_text='部署资源核对').click()
+        page.get_by_role('button', name=re.compile('部署资源核对')).click()
         expect(page.get_by_text('无法读取资源状态', exact=True)).to_be_visible(timeout=20000)
         assert errors == [], errors
         context.close()

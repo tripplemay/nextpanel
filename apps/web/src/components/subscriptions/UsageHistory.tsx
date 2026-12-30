@@ -1,23 +1,21 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Alert, Button, Empty, Skeleton, Table } from 'antd';
+import type { ColumnDef } from '@tanstack/react-table';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Grid3x3 } from 'lucide-react';
 import { usageApi } from '@/lib/api';
+import { formatBytes } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Alert, Empty, Skeleton } from '@/components/ui/display';
+import { DataTable } from '@/components/ui/data-table';
+import type { UsageHistoryPoint } from '@/types/usage';
 
 function safeBytes(v: string): number {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? n : 0;
-}
-
-function formatBytes(n: number): string {
-  if (n >= 1024 * 1024 * 1024) return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
-  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(2)} MB`;
-  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${Math.round(n)} B`;
 }
 
 function formatAxisBytes(n: number): string {
@@ -98,6 +96,44 @@ export default function UsageHistory({ id }: { id: string }) {
     staleTime: 60_000,
   });
 
+  const columns = useMemo<ColumnDef<UsageHistoryPoint, unknown>[]>(
+    () => [
+      {
+        id: 'timestamp',
+        header: '时间',
+        accessorFn: (row) => row.timestamp,
+        cell: ({ row }) => (
+          <span className="tabular-nums text-[var(--np-text-primary)]">
+            {new Date(row.original.timestamp).toLocaleString('zh-CN', { hour12: false })}
+          </span>
+        ),
+      },
+      {
+        id: 'upBytes',
+        header: '上传',
+        accessorFn: (row) => safeBytes(row.upBytes),
+        meta: { align: 'right', width: 110 },
+        cell: ({ row }) => (
+          <span className="font-mono tabular-nums text-[var(--np-text-primary)]">
+            {formatBytes(safeBytes(row.original.upBytes))}
+          </span>
+        ),
+      },
+      {
+        id: 'downBytes',
+        header: '下载',
+        accessorFn: (row) => safeBytes(row.downBytes),
+        meta: { align: 'right', width: 110 },
+        cell: ({ row }) => (
+          <span className="font-mono tabular-nums text-[var(--np-text-primary)]">
+            {formatBytes(safeBytes(row.original.downBytes))}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
+
   const { hourlySeries, slotByKey, heatmap } = useMemo(() => {
     const raw = query.data ?? [];
     const bucket = new Map<number, { upBytes: number; downBytes: number; totalBytes: number }>();
@@ -162,8 +198,28 @@ export default function UsageHistory({ id }: { id: string }) {
     return { hourlySeries: series, slotByKey: byKey, heatmap: { days, maxTotal } };
   }, [query.data]);
 
-  if (query.isLoading) return <Skeleton active paragraph={{ rows: 4 }} />;
-  if (query.isError) return <Alert type="error" showIcon message="趋势暂时不可用" action={<Button onClick={() => query.refetch()}>重试</Button>} />;
+  if (query.isLoading) {
+    return (
+      <div className="flex flex-col gap-2.5 py-2">
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-[220px] w-full" />
+        <Skeleton className="h-28 w-full" />
+      </div>
+    );
+  }
+  if (query.isError) {
+    return (
+      <Alert
+        variant="error"
+        title="趋势暂时不可用"
+        action={
+          <Button size="sm" onClick={() => query.refetch()}>
+            重试
+          </Button>
+        }
+      />
+    );
+  }
   const data = query.data ?? [];
   if (!data.length) return <Empty description="近 7 天暂无连续采样到的流量；这不代表节点不可用。" />;
 
@@ -327,16 +383,14 @@ export default function UsageHistory({ id }: { id: string }) {
         </div>
       )}
 
-      <Table
-        size="small"
-        rowKey="timestamp"
-        dataSource={data}
-        pagination={{ pageSize: 8, size: 'small', showSizeChanger: false }}
-        columns={[
-          { title: '时间', dataIndex: 'timestamp', render: (v: string) => <span className="tabular-nums">{new Date(v).toLocaleString('zh-CN', { hour12: false })}</span> },
-          { title: '上传', dataIndex: 'upBytes', render: (v: string) => <span className="font-mono tabular-nums">{formatBytes(safeBytes(v))}</span>, align: 'right' },
-          { title: '下载', dataIndex: 'downBytes', render: (v: string) => <span className="font-mono tabular-nums">{formatBytes(safeBytes(v))}</span>, align: 'right' },
-        ]}
+      <DataTable
+        data={data}
+        columns={columns}
+        getRowId={(r) => r.timestamp}
+        pageSize={8}
+        compact
+        stickyRightCol={false}
+        ariaLabel="近 7 天流量明细"
       />
     </div>
   );

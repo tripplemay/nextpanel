@@ -1,12 +1,11 @@
 'use client';
 
-import { Drawer, Modal, Button, Space, Badge, Typography } from 'antd';
-import { CheckCircleFilled, CloseCircleFilled } from '@ant-design/icons';
 import type { DeployStatus } from '@/hooks/useDeployStream';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import LogTerminal from '@/components/common/LogTerminal';
-
-const { Text } = Typography;
+import { Button } from '@/components/ui/button';
+import { Dialog, Drawer } from '@/components/ui/dialog';
+import { StatusDotLabel } from '@/components/ui/atoms';
 
 interface DeployDrawerProps {
   open: boolean;
@@ -28,27 +27,34 @@ export default function DeployDrawer({
   const { isMobile } = useIsMobile();
 
   const title = (
-    <Space>
-      <span>{actionLabel}日志 — {nodeName}</span>
-      {deployStatus === 'running' && <Badge status="processing" text={`${actionLabel}中`} />}
+    <div className="flex flex-wrap items-center gap-2">
+      <span>
+        {actionLabel}日志 — {nodeName}
+      </span>
+      {deployStatus === 'running' && (
+        <StatusDotLabel tone="info" label={`${actionLabel}中`} pulse pill />
+      )}
       {deployStatus === 'success' && (
-        <Text type="success">
-          <CheckCircleFilled /> {actionLabel}成功
-        </Text>
+        <StatusDotLabel tone="online" label={`${actionLabel}成功`} pill />
       )}
       {deployStatus === 'failed' && (
-        <Text type="danger">
-          <CloseCircleFilled /> {actionLabel}失败
-        </Text>
+        <StatusDotLabel tone="error" label={`${actionLabel}失败`} pill />
       )}
-      {deployStatus === 'interrupted' && <Badge status="warning" text="连接中断，结果未知" />}
-      {deployStatus === 'cancelled' && <Badge status="default" text="已停止接收日志" />}
-    </Space>
+      {deployStatus === 'interrupted' && (
+        <StatusDotLabel tone="warn" label="连接中断，结果未知" pill />
+      )}
+      {deployStatus === 'cancelled' && (
+        <StatusDotLabel tone="idle" label="已停止接收日志" pill />
+      )}
+    </div>
   );
 
-  const footer = deployStatus !== 'running'
-    ? <Button type="primary" onClick={onClose}>关闭</Button>
-    : null;
+  const footer =
+    deployStatus !== 'running' ? (
+      <Button variant="primary" onClick={onClose}>
+        关闭
+      </Button>
+    ) : null;
 
   const logContent = (
     <LogTerminal
@@ -63,21 +69,18 @@ export default function DeployDrawer({
 
   if (isMobile) {
     return (
-      <Modal
+      <Dialog
         open={open}
         title={title}
-        onCancel={onClose}
+        onClose={onClose}
+        maskClosable={deployStatus !== 'running'}
         footer={footer}
-        width="100%"
-        style={{ top: 0, maxWidth: '100vw', margin: 0, padding: 0 }}
-        styles={{
-          container: { borderRadius: 0, height: '100dvh', display: 'flex', flexDirection: 'column' },
-          body: { flex: 1, overflowY: 'auto', padding: 12 },
-        }}
-        maskClosable={false}
+        width={1200}
+        className="!top-0 !left-0 !h-[100dvh] !max-h-[100dvh] !w-screen !max-w-none !translate-x-0 !translate-y-0 !rounded-none !border-0"
+        bodyClassName="!p-3"
       >
         {logContent}
-      </Modal>
+      </Dialog>
     );
   }
 
@@ -86,6 +89,7 @@ export default function DeployDrawer({
       open={open}
       title={title}
       width={640}
+      maskClosable={deployStatus !== 'running'}
       onClose={onClose}
       footer={footer}
     >

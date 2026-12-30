@@ -1,7 +1,4 @@
-@layer theme, base, antd, components, utilities;
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/preflight.css" layer(base);
-@import "tailwindcss/utilities.css" layer(utilities);
+@import "tailwindcss";
 
 @theme inline {
   --font-sans: var(--font-inter), "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -261,56 +258,14 @@
   }
 }
 
-/* ========== 组件级样式（置于 antd 层之上，utilities 层之下） ========== */
+/* ========== 组件级样式（置于 utilities 层之下） ========== */
 @layer components {
-  /* 标题收紧字距，接近 Linear/Vercel 排版观感 */
-  h1.ant-typography,
-  h2.ant-typography,
-  h3.ant-typography,
-  h4.ant-typography,
-  h5.ant-typography {
-    letter-spacing: -0.015em;
-  }
-
   /* 吸顶页面标题栏（唯一允许轻哑光毛玻璃的数据页顶部 Chrome） */
   .np-page-header {
     background: var(--np-bg-chrome-glass);
     -webkit-backdrop-filter: blur(12px) saturate(140%);
     backdrop-filter: blur(12px) saturate(140%);
     border-bottom: 1px solid var(--np-border-subtle);
-  }
-
-  /* 仪表盘侧边栏菜单 */
-  .np-sidebar .ant-menu-inline {
-    border-inline-end: none !important;
-  }
-
-  .np-sidebar .ant-menu-inline:not(.ant-menu-inline-collapsed) .ant-menu-item,
-  .np-sidebar .ant-menu-inline:not(.ant-menu-inline-collapsed) .ant-menu-submenu-title {
-    border-radius: 6px;
-    margin-inline: 8px;
-    width: auto;
-  }
-
-  .np-sidebar .ant-menu-inline:not(.ant-menu-inline-collapsed) .ant-menu-item-selected {
-    position: relative;
-  }
-
-  .np-sidebar .ant-menu-inline:not(.ant-menu-inline-collapsed) .ant-menu-item-selected::before {
-    content: '';
-    position: absolute;
-    left: -8px;
-    top: 22%;
-    bottom: 22%;
-    width: 3px;
-    border-radius: 2px;
-    background: var(--np-accent);
-  }
-
-  /* 侧边栏分组标题（管理员分组）字号收紧 */
-  .np-sidebar .ant-menu-item-group-title {
-    font-size: 12px;
-    padding-inline: 20px;
   }
 
   /* 页面切换过渡 */
@@ -522,11 +477,5 @@
     background: var(--np-bg-canvas);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-  }
-
-  .ant-layout-header {
-    background: var(--np-bg-canvas) !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
   }
 }

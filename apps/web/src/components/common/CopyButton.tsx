@@ -1,27 +1,36 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from 'antd';
-import { CopyOutlined, CheckOutlined } from '@ant-design/icons';
+import { Check, Copy } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 interface CopyButtonProps {
   text: string;
-  size?: 'small' | 'middle' | 'large';
+  size?: 'small' | 'middle' | 'large' | 'sm' | 'md' | 'lg';
 }
 
 export default function CopyButton({ text, size = 'small' }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
 
+  const btnSize =
+    size === 'small' || size === 'sm' ? 'sm' : size === 'large' || size === 'lg' ? 'lg' : 'md';
+
   function copy() {
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard.writeText(text);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    window.setTimeout(() => setCopied(false), 2000);
   }
 
   return (
     <Button
-      size={size}
-      icon={copied ? <CheckOutlined style={{ color: '#52c41a' }} /> : <CopyOutlined />}
+      size={btnSize}
+      icon={
+        copied ? (
+          <Check className="size-3.5 text-[var(--np-status-online)]" aria-hidden="true" />
+        ) : (
+          <Copy className="size-3.5" aria-hidden="true" />
+        )
+      }
       onClick={copy}
     >
       {copied ? '已复制' : '复制'}

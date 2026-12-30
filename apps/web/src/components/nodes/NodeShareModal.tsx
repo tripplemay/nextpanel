@@ -1,10 +1,14 @@
 'use client';
 
-import { Modal, Spin, Button, Space, Empty, Alert, Tabs, Typography } from 'antd';
+import Link from 'next/link';
 import { QRCodeSVG } from 'qrcode.react';
 import { useQuery } from '@tanstack/react-query';
 import { nodesApi } from '@/lib/api';
 import CopyButton from '@/components/common/CopyButton';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Tabs } from '@/components/ui/disclosure';
+import { Alert, Empty, Spinner } from '@/components/ui/display';
 import { solidStatusColors } from '@/theme/semantic';
 import type { Node } from '@/types/api';
 
@@ -23,13 +27,13 @@ function LinkBlock({ url, label }: { url: string; label?: string }) {
         </span>
       )}
       <div className="flex items-center gap-2 rounded-[6px] border border-[var(--np-border-default)] bg-[var(--np-bg-surface-2)] py-1.5 pr-2 pl-3">
-        <Typography.Text
-          className="min-w-0 flex-1 font-mono text-[12px]"
-          ellipsis={{ tooltip: url }}
+        <span
+          title={url}
+          className="min-w-0 flex-1 truncate font-mono text-[12px] text-[var(--np-text-primary)]"
         >
           {url}
-        </Typography.Text>
-        <CopyButton text={url} size="small" />
+        </span>
+        <CopyButton text={url} size="sm" />
       </div>
     </div>
   );
@@ -72,39 +76,47 @@ export default function NodeShareModal({ node, onClose }: Props) {
   const uri = cdnPilot ? null : data?.uri ?? null;
 
   return (
-    <Modal
+    <Dialog
       open={!!node}
-      destroyOnHidden
       title={`分享节点 — ${node?.name ?? ''}`}
-      onCancel={onClose}
-      footer={null}
+      onClose={onClose}
       width={560}
-      style={{ maxWidth: '95vw' }}
     >
       {cdnPilot && (
         <Alert
-          type="info"
-          showIcon
-          message="通过订阅分享 CDN 试点"
+          variant="info"
+          title="通过订阅分享 CDN 试点"
           description="为保持源站隐藏和已验证的 CF 地址，此节点不生成直接域名分享链接。请在订阅管理中加入节点，并选择 XHTTP 试点导出；Shadowrocket 在确认兼容前继续使用原 WS 订阅。"
-          action={<Button href="/subscriptions" onClick={onClose}>订阅管理</Button>}
+          action={
+            <Link
+              href="/subscriptions"
+              onClick={onClose}
+              className={buttonVariants({ variant: 'default', size: 'sm' })}
+            >
+              订阅管理
+            </Link>
+          }
         />
       )}
       {!cdnPilot && isLoading && (
-        <div className="py-8 text-center">
-          <Spin />
+        <div className="flex justify-center py-8">
+          <Spinner />
         </div>
       )}
 
       {!cdnPilot && isError && (
         <Alert
-          type="error"
-          message="获取分享链接失败"
+          variant="error"
+          title="获取分享链接失败"
           description={
             (error as { response?: { data?: { message?: string } } })?.response?.data?.message ??
             String(error)
           }
-          action={<Button size="small" onClick={() => refetch()}>重试</Button>}
+          action={
+            <Button size="sm" onClick={() => void refetch()}>
+              重试
+            </Button>
+          }
         />
       )}
 
@@ -119,38 +131,41 @@ export default function NodeShareModal({ node, onClose }: Props) {
               key: 'uri',
               label: '通用链接',
               children: (
-                <Space orientation="vertical" style={{ width: '100%' }} size={16}>
+                <div className="flex flex-col gap-4">
                   <LinkBlock url={uri} label="分享链接" />
                   <QrCard value={uri} />
-                </Space>
+                </div>
               ),
             },
             {
               key: 'hiddify',
               label: 'Hiddify',
               children: (
-                <Space orientation="vertical" style={{ width: '100%' }} size={16}>
-                  <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                <div className="flex flex-col gap-4">
+                  <p className="m-0 text-[13px] text-[var(--np-text-secondary)]">
                     推荐使用 Hiddify 客户端，全平台免费开源
-                  </Typography.Text>
+                  </p>
                   <div className="text-center">
                     <HiddifyImportButton url={`hiddify://import/${uri}#NextPanel`} />
                   </div>
                   <QrCard value={uri} />
-                  <div className="text-center">
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      下载 Hiddify：
-                      <Typography.Link href="https://hiddify.com" target="_blank">
-                        hiddify.com
-                      </Typography.Link>
-                    </Typography.Text>
-                  </div>
-                </Space>
+                  <p className="m-0 text-center text-[12px] text-[var(--np-text-muted)]">
+                    下载 Hiddify：
+                    <a
+                      href="https://hiddify.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[var(--np-accent)] no-underline hover:underline"
+                    >
+                      hiddify.com
+                    </a>
+                  </p>
+                </div>
               ),
             },
           ]}
         />
       )}
-    </Modal>
+    </Dialog>
   );
 }

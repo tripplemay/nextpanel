@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
-import { App, Button, Dropdown, Input, Popover, Select, Tooltip, Alert } from 'antd';
+import { toast } from 'sonner';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
   ArrowDown,
@@ -18,6 +18,7 @@ import {
   MoreHorizontal,
   Pencil,
   RefreshCw,
+  Search,
   ShieldAlert,
   ShieldCheck,
   ShieldQuestion,
@@ -38,6 +39,12 @@ import EmptyState from '@/components/common/EmptyState';
 import { TableSkeleton, CardGridSkeleton } from '@/components/common/skeletons';
 import { DataTable, type DataTableColumnMeta } from '@/components/ui/data-table';
 import { KpiNumber, LatencyBar, SplitBar } from '@/components/ui/atoms';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select, MultiSelect } from '@/components/ui/select';
+import { Popover, Tooltip, DropdownMenu } from '@/components/ui/overlays';
+import { Alert } from '@/components/ui/display';
+import { useConfirm } from '@/components/ui/confirm';
 import { formatRate, formatTimeAgo } from '@/lib/format';
 import { statusColors, usageColor, heartbeatColor } from '@/theme/semantic';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -120,25 +127,26 @@ function ManualTagPill({
         setOpen(next);
       }}
       title="编辑标签"
-      trigger="click"
-      placement="bottom"
+      side="bottom"
       content={
         <div className="flex w-[184px] flex-col gap-2" onClick={(e) => e.stopPropagation()}>
           <Input
-            size="small"
+            className="h-7 text-[12px]"
             aria-label={`重命名标签 ${name}`}
             value={editValue}
             onChange={(e) => setEditValue(e.target.value)}
-            onPressEnter={handleRename}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleRename();
+            }}
             autoFocus
           />
           <div className="flex items-center gap-1.5">
-            <Button size="small" type="primary" icon={<Pencil size={12} />} onClick={handleRename}>
+            <Button size="sm" variant="primary" icon={<Pencil size={12} />} onClick={handleRename}>
               改名
             </Button>
             <Button
-              size="small"
-              danger
+              size="sm"
+              variant="danger"
               icon={<Trash2 size={12} />}
               onClick={() => {
                 onDelete(name);
@@ -207,8 +215,7 @@ function CompactServerTags({
       {overflow.length > 0 && (
         <Popover
           title={`其余标签（${overflow.length}）`}
-          trigger="click"
-          placement="bottom"
+          side="bottom"
           content={
             <div className="flex max-w-[240px] flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
               {overflow.map(renderEntry)}
@@ -262,7 +269,7 @@ function ResourceMiniBars({ server }: { server: Server }) {
 }
 
 export default function ServersPage() {
-  const { message, modal } = App.useApp();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const router = useRouter();
   const { isMobile } = useIsMobile();
@@ -292,6 +299,7 @@ export default function ServersPage() {
   const [upgradingIds, setUpgradingIds] = useState<Set<string>>(new Set());
 
   // 筛选状态
+  const [searchInput, setSearchInput] = useState('');
   const [searchText, setSearchText] = useState('');
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
@@ -321,16 +329,16 @@ export default function ServersPage() {
   const updateTagsMutation = useMutation({
     mutationFn: ({ id, tags }: { id: string; tags: string[] }) => serversApi.update(id, { tags }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['servers'] }),
-    onError: () => message.error('标签更新失败'),
+    onError: () => toast.error('标签更新失败'),
   });
 
   const agentUpdateMutation = useMutation({
     mutationFn: (id: string) => agentApi.update(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['servers'] });
-      message.success('更新指令已下发，Agent 将在下次心跳时开始更新');
+      toast.success('更新指令已下发，Agent 将在下次心跳时开始更新');
     },
-    onError: () => message.error('下发更新指令失败'),
+    onError: () => toast.error('下发更新指令失败'),
     onSettled: (_data, _err, id) => {
       setUpgradingIds((prev) => {
         const next = new Set(prev);
@@ -344,9 +352,9 @@ export default function ServersPage() {
     mutationFn: (ids: string[]) => agentApi.updateBatch(ids),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['servers'] });
-      message.success(`已向 ${res.data.count} 台服务器下发更新指令`);
+      toast.success(`已向 ${res.data.count} 台服务器下发更新指令`);
     },
-    onError: () => message.error('批量下发更新指令失败'),
+    onError: () => toast.error('批量下发更新指令失败'),
   });
 
   // Auto-open AgentInstallDrawer when navigated here with ?install=<id>
@@ -362,16 +370,16 @@ export default function ServersPage() {
   }, [data, router]);
 
   useEffect(() => {
-    if (isError) void message.error('加载服务器失败');
-  }, [isError, message]);
+    if (isError) void toast.error('加载服务器失败');
+  }, [isError]);
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => serversApi.delete(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['servers'] });
-      message.info('正在清理服务器，请稍候...');
+      toast.info('正在清理服务器，请稍候...');
     },
-    onError: () => message.error('删除失败'),
+    onError: () => toast.error('删除失败'),
   });
 
   const forceDeleteMutation = useMutation({
@@ -379,9 +387,9 @@ export default function ServersPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['servers'] });
       qc.invalidateQueries({ queryKey: ['resource-lifecycle'] });
-      message.success('服务器已移出列表，远程清理任务将继续重试');
+      toast.success('服务器已移出列表，远程清理任务将继续重试');
     },
-    onError: () => message.error('强制删除失败'),
+    onError: () => toast.error('强制删除失败'),
   });
 
   const [testingSshId, setTestingSshId] = useState<string | null>(null);
@@ -391,8 +399,8 @@ export default function ServersPage() {
       return serversApi.testSsh(id);
     },
     onSuccess: (res) => {
-      if (res.data.success) message.success('SSH 连接成功');
-      else message.error(`SSH 连接失败: ${res.data.message}`);
+      if (res.data.success) toast.success('SSH 连接成功');
+      else toast.error(`SSH 连接失败: ${res.data.message}`);
     },
     onSettled: () => setTestingSshId(null),
   });
@@ -403,12 +411,12 @@ export default function ServersPage() {
   };
 
   const handleDelete = (record: Server) =>
-    modal.confirm({
+    void confirm({
       title: '确认删除该服务器？',
       content: `将删除「${record.name}」及其所有节点，此操作不可撤销。`,
-      okText: '删除',
-      okType: 'danger',
-      onOk: () => deleteMutation.mutate(record.id),
+      confirmText: '删除',
+      danger: true,
+      onConfirm: () => deleteMutation.mutateAsync(record.id),
     });
 
   const handleForceDelete = (record: Server) => {
@@ -423,25 +431,25 @@ export default function ServersPage() {
         }
       } catch { /* New cleanup errors are plain text; older versions stored arrays. */ }
     }
-    modal.confirm({
+    void confirm({
       title: '移出列表并保留清理任务？',
       content: (
         <div>
-          <p>仍有资源尚未确认清理完成，远程服务可能仍在运行：</p>
-          <ul style={{ paddingLeft: 16, margin: '8px 0' }}>
+          <p className="m-0">仍有资源尚未确认清理完成，远程服务可能仍在运行：</p>
+          <ul className="my-2 pl-4">
             {failures.map((f) => (
-              <li key={f.nodeName} style={{ fontSize: 12, color: statusColors.error }}>
+              <li key={f.nodeName} className="text-[12px]" style={{ color: statusColors.error }}>
                 <strong>{f.nodeName}</strong>：{f.error}
               </li>
             ))}
           </ul>
-          <p>服务器将立即移出正常列表。清理任务及必要的加密连接信息会保留；入口、出口和 DNS 分别重试，完成后再最终删除。</p>
-          <p>归属不明或配置已改变的服务不会自动停止，可在“部署资源核对”中查看原因。</p>
+          <p className="m-0 mb-1.5">服务器将立即移出正常列表。清理任务及必要的加密连接信息会保留；入口、出口和 DNS 分别重试，完成后再最终删除。</p>
+          <p className="m-0">归属不明或配置已改变的服务不会自动停止，可在“部署资源核对”中查看原因。</p>
         </div>
       ),
-      okText: '移出并继续清理',
-      okType: 'danger',
-      onOk: () => forceDeleteMutation.mutate(record.id),
+      confirmText: '移出并继续清理',
+      danger: true,
+      onConfirm: () => forceDeleteMutation.mutateAsync(record.id),
     });
   };
 
@@ -451,16 +459,16 @@ export default function ServersPage() {
   };
 
   const handleBulkDelete = () => {
-    modal.confirm({
+    void confirm({
       title: `确认删除 ${selectedRowKeys.length} 台服务器？`,
       content: '将异步清理节点并删除记录，此操作不可撤销。',
-      okText: '删除',
-      okType: 'danger',
-      onOk: async () => {
+      confirmText: '删除',
+      danger: true,
+      onConfirm: async () => {
         await Promise.allSettled(selectedRowKeys.map((id) => serversApi.delete(id)));
         qc.invalidateQueries({ queryKey: ['servers'] });
         setSelectedRowKeys([]);
-        message.info('正在清理服务器，请稍候...');
+        toast.info('正在清理服务器，请稍候...');
       },
     });
   };
@@ -473,7 +481,7 @@ export default function ServersPage() {
     const succeeded = results.filter(
       (r) => r.status === 'fulfilled' && r.value.data.success,
     ).length;
-    message.info(`SSH 测试完成：${succeeded} 台成功，${ids.length - succeeded} 台失败`);
+    toast.info(`SSH 测试完成：${succeeded} 台成功，${ids.length - succeeded} 台失败`);
   };
 
   const allTags = useMemo(() => {
@@ -544,11 +552,11 @@ export default function ServersPage() {
   );
 
   const handleBulkAgentUpdate = () => {
-    modal.confirm({
+    void confirm({
       title: `确认升级 ${upgradableIds.length} 台服务器的 Agent？`,
       content: `将从 当前版本 升级到 v${latestAgent?.version}，升级在后台完成，无需 SSH 窗口。`,
-      okText: '确认升级',
-      onOk: () => agentUpdateBatchMutation.mutate(upgradableIds),
+      confirmText: '确认升级',
+      onConfirm: () => agentUpdateBatchMutation.mutateAsync(upgradableIds),
     });
   };
 
@@ -709,11 +717,10 @@ export default function ServersPage() {
             {isOutdated && latestAgent && (
               <Tooltip title={`升级到 v${latestAgent.version}`}>
                 <Button
-                  type="link"
-                  size="small"
+                  variant="link"
+                  size="xs"
                   aria-label={`升级 ${record.name} 的 Agent`}
                   icon={<ArrowUpCircle size={13} />}
-                  style={{ padding: 0, height: 'auto' }}
                   loading={upgradingIds.has(record.id)}
                   onClick={() => {
                     setUpgradingIds((prev) => new Set([...prev, record.id]));
@@ -736,7 +743,7 @@ export default function ServersPage() {
         if (record.status === 'DELETING') {
           return (
             <div className="flex items-center justify-end gap-1.5">
-              <Button size="small" onClick={() => handleForceDelete(record)}>
+              <Button size="sm" onClick={() => handleForceDelete(record)}>
                 移出列表
               </Button>
             </div>
@@ -745,10 +752,10 @@ export default function ServersPage() {
         if (record.status === 'ERROR' && record.deleteError) {
           return (
             <div className="flex items-center justify-end gap-1.5">
-              <Button size="small" danger onClick={() => handleDelete(record)}>
+              <Button size="sm" variant="dangerOutline" onClick={() => handleDelete(record)}>
                 重试删除
               </Button>
-              <Button size="small" onClick={() => handleForceDelete(record)}>
+              <Button size="sm" onClick={() => handleForceDelete(record)}>
                 强制删除
               </Button>
             </div>
@@ -757,46 +764,44 @@ export default function ServersPage() {
         return (
           <div className="flex items-center justify-end gap-1">
             <Button
-              size="small"
+              size="sm"
               icon={<Pencil size={12} />}
               onClick={() => handleEdit(record)}
             >
               编辑
             </Button>
-            <Dropdown
-              trigger={['click']}
-              menu={{
-                items: [
-                  {
-                    key: 'ssh',
-                    icon: <CheckCircle2 size={13} />,
-                    label: testingSshId === record.id ? '测试中...' : '测试 SSH',
-                    disabled: testingSshId === record.id,
-                    onClick: () => testSshMutation.mutate(record.id),
-                  },
-                  {
-                    key: 'install',
-                    icon: <CloudDownload size={13} />,
-                    label: '安装 / 更新 Agent',
-                    onClick: () => setInstallTarget(record),
-                  },
-                  { type: 'divider' },
-                  {
-                    key: 'delete',
-                    icon: <Trash2 size={13} />,
-                    label: '删除',
-                    danger: true,
-                    onClick: () => handleDelete(record),
-                  },
-                ],
-              }}
-            >
-              <Button
-                size="small"
-                aria-label={`更多操作 ${record.name}`}
-                icon={<MoreHorizontal size={14} />}
-              />
-            </Dropdown>
+            <DropdownMenu
+              trigger={
+                <Button
+                  size="iconSm"
+                  aria-label={`更多操作 ${record.name}`}
+                  icon={<MoreHorizontal size={14} />}
+                />
+              }
+              items={[
+                {
+                  key: 'ssh',
+                  icon: <CheckCircle2 size={13} />,
+                  label: testingSshId === record.id ? '测试中...' : '测试 SSH',
+                  disabled: testingSshId === record.id,
+                  onClick: () => testSshMutation.mutate(record.id),
+                },
+                {
+                  key: 'install',
+                  icon: <CloudDownload size={13} />,
+                  label: '安装 / 更新 Agent',
+                  onClick: () => setInstallTarget(record),
+                },
+                { type: 'divider' },
+                {
+                  key: 'delete',
+                  icon: <Trash2 size={13} />,
+                  label: '删除',
+                  danger: true,
+                  onClick: () => handleDelete(record),
+                },
+              ]}
+            />
           </div>
         );
       },
@@ -906,21 +911,32 @@ export default function ServersPage() {
 
       {/* 筛选工具条（直铺画布，消除多余套娃边框） */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Input.Search
+        <Input
           placeholder="搜索名称或 IP"
+          aria-label="搜索服务器"
+          prefix={<Search size={14} aria-hidden="true" />}
           allowClear
-          style={{ width: isMobile ? '100%' : 210 }}
+          value={searchInput}
+          wrapperClassName={isMobile ? 'w-full' : 'w-[210px]'}
           onChange={(e) => {
             const value = e.target.value;
+            setSearchInput(value);
             if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
             searchTimerRef.current = setTimeout(() => setSearchText(value), 300);
           }}
+          onClear={() => {
+            if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+            setSearchInput('');
+            setSearchText('');
+          }}
         />
         <Select
+          ariaLabel="状态筛选"
           placeholder="状态"
           allowClear
-          style={{ width: isMobile ? 'calc(50% - 4px)' : 116 }}
-          onChange={(v) => setStatusFilter(v)}
+          value={statusFilter}
+          className={isMobile ? 'w-[calc(50%-4px)]' : 'w-[116px]'}
+          onValueChange={setStatusFilter}
           options={[
             { value: 'ONLINE', label: '在线' },
             { value: 'OFFLINE', label: '离线' },
@@ -928,19 +944,21 @@ export default function ServersPage() {
             { value: 'ERROR', label: '异常' },
           ]}
         />
-        <Select
-          mode="multiple"
+        <MultiSelect
+          ariaLabel="标签筛选"
           placeholder="标签筛选"
-          allowClear
-          style={{ width: isMobile ? '100%' : 150, minWidth: isMobile ? undefined : 150 }}
-          onChange={(v) => setTagsFilter(v)}
+          value={tagsFilter}
+          onValueChange={setTagsFilter}
+          className={isMobile ? 'w-full' : 'w-[180px]'}
           options={allTags.map((t) => ({ value: t, label: t }))}
         />
         <Select
+          ariaLabel="区域筛选"
           placeholder="区域"
           allowClear
-          style={{ width: isMobile ? 'calc(50% - 4px)' : 116 }}
-          onChange={(v) => setRegionFilter(v)}
+          value={regionFilter}
+          className={isMobile ? 'w-[calc(50%-4px)]' : 'w-[116px]'}
+          onValueChange={setRegionFilter}
           options={allRegions.map((r) => ({ value: r, label: r }))}
         />
 
@@ -979,73 +997,62 @@ export default function ServersPage() {
 
       {/* 批量操作栏 */}
       {selectedRowKeys.length > 0 && (
-        <Alert
-          style={{ marginBottom: 12 }}
-          message={
-            <div className="flex flex-wrap items-center gap-2">
-              <span>已选 {selectedRowKeys.length} 台服务器</span>
-              <Button
-                size="small"
-                icon={<CheckCircle2 size={13} />}
-                loading={bulkTestingIds.size > 0}
-                onClick={handleBulkTestSsh}
-              >
-                批量测试 SSH
-              </Button>
-              <Button
-                size="small"
-                danger
-                icon={<Trash2 size={13} />}
-                onClick={handleBulkDelete}
-              >
-                批量删除
-              </Button>
-              <Button size="small" onClick={() => setSelectedRowKeys([])}>
-                取消选择
-              </Button>
-            </div>
-          }
-          type="info"
-          showIcon={false}
-        />
+        <Alert variant="info" showIcon={false} className="mb-3">
+          <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--np-text-primary)]">
+            <span>已选 {selectedRowKeys.length} 台服务器</span>
+            <Button
+              size="sm"
+              icon={<CheckCircle2 size={13} />}
+              loading={bulkTestingIds.size > 0}
+              onClick={handleBulkTestSsh}
+            >
+              批量测试 SSH
+            </Button>
+            <Button
+              size="sm"
+              variant="dangerOutline"
+              icon={<Trash2 size={13} />}
+              onClick={handleBulkDelete}
+            >
+              批量删除
+            </Button>
+            <Button size="sm" onClick={() => setSelectedRowKeys([])}>
+              取消选择
+            </Button>
+          </div>
+        </Alert>
       )}
 
       {/* Agent 可升级提示 */}
       {upgradableIds.length > 0 && (
-        <Alert
-          style={{ marginBottom: 12 }}
-          message={
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5">
-                <ArrowUpCircle size={14} style={{ color: statusColors.warning }} />
-                {upgradableIds.length} 台服务器的 Agent 可升级到 v{latestAgent?.version}
-              </span>
-              <Popover
-                title={`v${latestAgent?.version} 更新内容`}
-                content={
-                  <div style={{ maxWidth: 360, whiteSpace: 'pre-wrap', fontSize: 12 }}>
-                    {latestAgent?.releaseNotes || '暂无更新说明'}
-                  </div>
-                }
-                trigger="click"
-              >
-                <Button size="small" icon={<Info size={13} />}>
-                  查看更新内容
-                </Button>
-              </Popover>
-              <Button
-                size="small"
-                icon={<RefreshCw size={13} />}
-                loading={agentUpdateBatchMutation.isPending}
-                onClick={handleBulkAgentUpdate}
-              >
-                一键升级全部
+        <Alert variant="warning" showIcon={false} className="mb-3">
+          <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--np-text-primary)]">
+            <span className="inline-flex items-center gap-1.5">
+              <ArrowUpCircle size={14} style={{ color: statusColors.warning }} />
+              {upgradableIds.length} 台服务器的 Agent 可升级到 v{latestAgent?.version}
+            </span>
+            <Popover
+              title={`v${latestAgent?.version} 更新内容`}
+              content={
+                <div className="max-w-[360px] whitespace-pre-wrap text-[12px]">
+                  {latestAgent?.releaseNotes || '暂无更新说明'}
+                </div>
+              }
+            >
+              <Button size="sm" icon={<Info size={13} />}>
+                查看更新内容
               </Button>
-            </div>
-          }
-          type="warning"
-          showIcon={false}
-        />
+            </Popover>
+            <Button
+              size="sm"
+              icon={<RefreshCw size={13} />}
+              loading={agentUpdateBatchMutation.isPending}
+              onClick={handleBulkAgentUpdate}
+            >
+              一键升级全部
+            </Button>
+          </div>
+        </Alert>
       )}
 
       {/* 内容区：骨架屏 / 错误 / 空状态 / 表格 / 卡片 / 地图 */}
