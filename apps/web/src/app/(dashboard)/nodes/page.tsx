@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { App, Button, Table, Tag, Space, Switch, Dropdown, Typography, Collapse, Empty, Tooltip, theme as antdTheme } from 'antd';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { ApiOutlined, ShareAltOutlined, FileTextOutlined, EditOutlined, CloudUploadOutlined, EllipsisOutlined, DeleteOutlined, GlobalOutlined, PlusOutlined } from '@ant-design/icons';
@@ -108,7 +108,9 @@ export default function NodesPage() {
     refetchInterval: 30_000,
   });
 
-  if (isError) message.error('加载节点失败');
+  useEffect(() => {
+    if (isError) void message.error('加载节点失败');
+  }, [isError, message]);
 
   const nodes = data ?? [];
   const nodeActions = useNodeActions({ nodes });
@@ -604,7 +606,7 @@ export default function NodesPage() {
   const firstLoading = isLoading || serversLoading;
 
   return (
-    <AppCard>
+    <>
       <style>{STATUS_DOT_CSS + collapseCss}</style>
       <PageHeader
         title="节点管理"
@@ -615,30 +617,32 @@ export default function NodesPage() {
         }}
         extra={batchTestButton}
       />
-      {firstLoading ? (
-        <TableSkeleton rows={8} />
-      ) : nodes.length === 0 ? (
-        <EmptyState
-          title="暂无节点"
-          description="创建你的第一个代理节点，或在对应服务器分组中批量添加"
-          actionLabel="新增节点"
-          onAction={() => {
-            setPresetServerId(undefined);
-            setPresetModalOpen(true);
-          }}
-        />
-      ) : (
-        <Collapse
-          className="np-nodes-collapse"
-          activeKey={activeKeys}
-          onChange={(keys) => {
-            const activeSet = new Set(Array.isArray(keys) ? keys : [keys]);
-            setCollapsedIds(groups.map((g) => g.server.id).filter((id) => !activeSet.has(id)));
-          }}
-          items={collapseItems}
-          style={{ background: 'transparent', border: 'none' }}
-        />
-      )}
+      <AppCard>
+        {firstLoading ? (
+          <TableSkeleton rows={8} />
+        ) : nodes.length === 0 ? (
+          <EmptyState
+            title="暂无节点"
+            description="创建你的第一个代理节点，或在对应服务器分组中批量添加"
+            actionLabel="新增节点"
+            onAction={() => {
+              setPresetServerId(undefined);
+              setPresetModalOpen(true);
+            }}
+          />
+        ) : (
+          <Collapse
+            className="np-nodes-collapse"
+            activeKey={activeKeys}
+            onChange={(keys) => {
+              const activeSet = new Set(Array.isArray(keys) ? keys : [keys]);
+              setCollapsedIds(groups.map((g) => g.server.id).filter((id) => !activeSet.has(id)));
+            }}
+            items={collapseItems}
+            style={{ background: 'transparent', border: 'none' }}
+          />
+        )}
+      </AppCard>
 
       <NodePresetModal
         open={presetModalOpen}
@@ -663,6 +667,6 @@ export default function NodesPage() {
       />
 
       {nodeActions.modals}
-    </AppCard>
+    </>
   );
 }

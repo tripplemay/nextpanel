@@ -32,7 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="zh-CN" className={inter.variable} suppressHydrationWarning>
       <body>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
-        <AntdRegistry>
+        <AntdRegistry layer>
           <Providers>{children}</Providers>
         </AntdRegistry>
       </body>

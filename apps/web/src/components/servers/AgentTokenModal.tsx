@@ -1,6 +1,6 @@
 'use client';
 
-import { Modal, Typography, Space, Flex } from 'antd';
+import { Modal, Typography, Space, Flex, theme as antdTheme } from 'antd';
 import CopyButton from '@/components/common/CopyButton';
 
 const { Text } = Typography;
@@ -13,6 +13,7 @@ interface Props {
 }
 
 export default function AgentTokenModal({ open, token, serverName, onClose }: Props) {
+  const { token: themeToken } = antdTheme.useToken();
   return (
     <Modal
       open={open}
@@ -29,8 +30,9 @@ export default function AgentTokenModal({ open, token, serverName, onClose }: Pr
             style={{
               flex: 1,
               padding: '6px 10px',
-              background: '#f5f5f5',
-              border: '1px solid #d9d9d9',
+              background: themeToken.colorFillAlter,
+              border: `1px solid ${themeToken.colorBorder}`,
+              color: themeToken.colorText,
               borderRadius: 6,
               wordBreak: 'break-all',
               fontSize: 13,

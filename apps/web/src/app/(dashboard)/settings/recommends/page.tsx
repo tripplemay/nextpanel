@@ -312,38 +312,39 @@ export default function RecommendsManagePage() {
   });
 
   return (
-    <AppCard>
+    <>
       <PageHeader title="服务器推荐管理" />
+      <AppCard>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 12 }}>
+          <Button icon={<PlusOutlined />} onClick={openAddCat}>
+            新增分类
+          </Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={openAddRec}>
+            新增服务商
+          </Button>
+        </div>
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 12 }}>
-        <Button icon={<PlusOutlined />} onClick={openAddCat}>
-          新增分类
-        </Button>
-        <Button type="primary" icon={<PlusOutlined />} onClick={openAddRec}>
-          新增服务商
-        </Button>
-      </div>
-
-      {isLoading && !data ? (
-        <TableSkeleton />
-      ) : categories.length === 0 ? (
-        <EmptyState
-          title="暂无分类"
-          description="创建分类后即可添加服务商推荐"
-          actionLabel="新增分类"
-          onAction={openAddCat}
-        />
-      ) : (
-        <Collapse
-          activeKey={activeKeys}
-          onChange={(keys) => {
-            const activeSet = new Set(Array.isArray(keys) ? keys : [keys]);
-            setCollapsedIds(categories.map((c) => c.id).filter((id) => !activeSet.has(id)));
-          }}
-          items={collapseItems}
-          style={{ background: 'transparent' }}
-        />
-      )}
+        {isLoading && !data ? (
+          <TableSkeleton />
+        ) : categories.length === 0 ? (
+          <EmptyState
+            title="暂无分类"
+            description="创建分类后即可添加服务商推荐"
+            actionLabel="新增分类"
+            onAction={openAddCat}
+          />
+        ) : (
+          <Collapse
+            activeKey={activeKeys}
+            onChange={(keys) => {
+              const activeSet = new Set(Array.isArray(keys) ? keys : [keys]);
+              setCollapsedIds(categories.map((c) => c.id).filter((id) => !activeSet.has(id)));
+            }}
+            items={collapseItems}
+            style={{ background: 'transparent' }}
+          />
+        )}
+      </AppCard>
 
       {/* ── Category Modal ── */}
       <Modal
@@ -432,6 +433,6 @@ export default function RecommendsManagePage() {
           </Form.Item>
         </Form>
       </Modal>
-    </AppCard>
+    </>
   );
 }

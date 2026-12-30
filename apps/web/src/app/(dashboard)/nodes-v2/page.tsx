@@ -130,70 +130,71 @@ export default function NodesV2Page() {
   );
 
   return (
-    <Card style={{ boxShadow: tokens.cardShadow }}>
+    <>
       <PageHeader
         title="节点拓扑"
         extra={batchTestButton}
       />
+      <Card style={{ boxShadow: tokens.cardShadow }}>
+        {loading ? (
+          <div className={styles.topologyShell} style={{ padding: 16 }}>
+            <CardGridSkeleton count={3} />
+          </div>
+        ) : servers.length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无服务器，先创建服务器后再查看拓扑" style={{ padding: '32px 0' }} />
+        ) : (
+          <div className={styles.topologyShell}>
+            <ReactFlow
+              className={styles.flowCanvas}
+              style={{ backgroundColor: tokens.topologyBg }}
+              nodes={flowNodes}
+              edges={flowEdges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onNodeClick={handleNodeClick}
+              onEdgeClick={handleEdgeClick}
+              onPaneClick={() => setSelection(null)}
+              fitView
+              minZoom={0.35}
+              maxZoom={1.5}
+              nodesDraggable
+              nodesConnectable={false}
+              elementsSelectable
+            >
+              <Background gap={18} size={1} color={token.colorBorder} />
+              <Controls position="bottom-left" />
+              <MiniMap
+                zoomable
+                pannable
+                position="bottom-right"
+                nodeColor={(node) => node.selected ? statusColors.info : statusColors.neutral}
+              />
+            </ReactFlow>
 
-      {loading ? (
-        <div className={styles.topologyShell} style={{ padding: 16 }}>
-          <CardGridSkeleton count={3} />
-        </div>
-      ) : servers.length === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无服务器，先创建服务器后再查看拓扑" style={{ padding: '32px 0' }} />
-      ) : (
-        <div className={styles.topologyShell}>
-          <ReactFlow
-            className={styles.flowCanvas}
-            style={{ backgroundColor: tokens.topologyBg }}
-            nodes={flowNodes}
-            edges={flowEdges}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onNodeClick={handleNodeClick}
-            onEdgeClick={handleEdgeClick}
-            onPaneClick={() => setSelection(null)}
-            fitView
-            minZoom={0.35}
-            maxZoom={1.5}
-            nodesDraggable
-            nodesConnectable={false}
-            elementsSelectable
-          >
-            <Background gap={18} size={1} color={token.colorBorder} />
-            <Controls position="bottom-left" />
-            <MiniMap
-              zoomable
-              pannable
-              position="bottom-right"
-              nodeColor={(node) => node.selected ? statusColors.info : statusColors.neutral}
+            {allNodes.length === 0 && (
+              <div style={{ position: 'absolute', left: 20, bottom: 20, zIndex: 8 }}>
+                <Card size="small">
+                  <Typography.Text type="secondary">
+                    当前还没有节点。可以先在节点管理中创建节点，再回到拓扑视图查看关系。
+                  </Typography.Text>
+                </Card>
+              </div>
+            )}
+
+            <TopologyInspectorPanel
+              selection={selection}
+              serverNodes={flowNodes}
+              edges={flowEdges}
+              nodeActions={nodeActions}
+              onClose={() => setSelection(null)}
+              onAddDirectNode={(serverId) => setPresetContext({ mode: 'direct', serverId })}
+              onAddChainNode={(entryServerId) => setPresetContext({ mode: 'chain', entryServerId })}
             />
-          </ReactFlow>
-
-          {allNodes.length === 0 && (
-            <div style={{ position: 'absolute', left: 20, bottom: 20, zIndex: 8 }}>
-              <Card size="small">
-                <Typography.Text type="secondary">
-                  当前还没有节点。可以先在节点管理中创建节点，再回到拓扑视图查看关系。
-                </Typography.Text>
-              </Card>
-            </div>
-          )}
-
-          <TopologyInspectorPanel
-            selection={selection}
-            serverNodes={flowNodes}
-            edges={flowEdges}
-            nodeActions={nodeActions}
-            onClose={() => setSelection(null)}
-            onAddDirectNode={(serverId) => setPresetContext({ mode: 'direct', serverId })}
-            onAddChainNode={(entryServerId) => setPresetContext({ mode: 'chain', entryServerId })}
-          />
-        </div>
-      )}
+          </div>
+        )}
+      </Card>
 
       <NodePresetModal
         open={presetContext !== null}
@@ -213,6 +214,6 @@ export default function NodesV2Page() {
       />
 
       {nodeActions.modals}
-    </Card>
+    </>
   );
 }

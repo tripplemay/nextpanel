@@ -188,27 +188,28 @@ export default function RecommendsPage() {
   });
 
   return (
-    <AppCard>
+    <>
       <PageHeader title="服务器推荐" />
-
-      {isLoading ? (
-        <CardGridSkeleton />
-      ) : nonEmptyCategories.length === 0 ? (
-        <EmptyState
-          title="暂无推荐"
-          description="管理员还没有配置服务器推荐，稍后再来看看吧"
-        />
-      ) : (
-        <Collapse
-          activeKey={activeKeys}
-          onChange={(keys) => {
-            const activeSet = new Set(Array.isArray(keys) ? keys : [keys]);
-            setCollapsedIds(nonEmptyCategories.map((c) => c.id).filter((id) => !activeSet.has(id)));
-          }}
-          items={collapseItems}
-          style={{ background: 'transparent' }}
-        />
-      )}
-    </AppCard>
+      <AppCard>
+        {isLoading ? (
+          <CardGridSkeleton />
+        ) : nonEmptyCategories.length === 0 ? (
+          <EmptyState
+            title="暂无推荐"
+            description="管理员还没有配置服务器推荐，稍后再来看看吧"
+          />
+        ) : (
+          <Collapse
+            activeKey={activeKeys}
+            onChange={(keys) => {
+              const activeSet = new Set(Array.isArray(keys) ? keys : [keys]);
+              setCollapsedIds(nonEmptyCategories.map((c) => c.id).filter((id) => !activeSet.has(id)));
+            }}
+            items={collapseItems}
+            style={{ background: 'transparent' }}
+          />
+        )}
+      </AppCard>
+    </>
   );
 }

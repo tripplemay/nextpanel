@@ -124,156 +124,157 @@ export default function CloudflareSettingsPage() {
   });
 
   return (
-    <AppCard>
+    <>
       <PageHeader title="Cloudflare DNS" />
-
-      <Card size="small" style={{ maxWidth: 560 }}>
-        {/* 帮助折叠 */}
-        <Collapse
-          ghost
-          style={{ marginBottom: 16, background: token.colorFillQuaternary, borderRadius: 8 }}
-          items={[
-            {
-              key: 'help',
-              label: (
-                <Text type="secondary">
-                  <QuestionCircleOutlined style={{ marginRight: 6 }} />
-                  如何获取这些参数？
-                </Text>
-              ),
-              children: helpSteps,
-            },
-          ]}
-        />
-
-        {/* 已配置摘要 */}
-        {setting && (
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginBottom: 16 }}
-            message={
-              <Space>
-                <Text>当前域名：<Text strong>{setting.domain}</Text></Text>
-                {verifyResult?.valid && (
-                  <Text type="success">
-                    <CheckCircleOutlined style={{ marginRight: 4 }} />基础访问已验证
+      <AppCard>
+        <Card size="small" style={{ maxWidth: 560 }}>
+          {/* 帮助折叠 */}
+          <Collapse
+            ghost
+            style={{ marginBottom: 16, background: token.colorFillQuaternary, borderRadius: 8 }}
+            items={[
+              {
+                key: 'help',
+                label: (
+                  <Text type="secondary">
+                    <QuestionCircleOutlined style={{ marginRight: 6 }} />
+                    如何获取这些参数？
                   </Text>
-                )}
-              </Space>
-            }
+                ),
+                children: helpSteps,
+              },
+            ]}
           />
-        )}
 
-        <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-          用于托管节点的 DNS 与证书。XHTTP 独立回源为新主机名设置 Full (strict) TLS，并检查回源规则权限，不修改全局 TLS。
-        </Text>
-
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={(v) =>
-            saveMutation.mutate(v as { apiToken: string; zoneId: string; domain: string })
-          }
-        >
-          <Form.Item
-            name="apiToken"
-            label="API Token"
-            rules={setting ? [] : [{ required: true, message: '请输入 API Token' }]}
-          >
-            <Input.Password
-              placeholder={setting ? '已配置（留空不更改）' : '请输入 Cloudflare API Token'}
-            />
-          </Form.Item>
-
-          <Form.Item
-            name="zoneId"
-            label="Zone ID"
-            rules={[{ required: true, message: '请输入 Zone ID' }]}
-          >
-            <Input placeholder="Cloudflare Zone ID" />
-          </Form.Item>
-
-          <Form.Item
-            name="domain"
-            label="根域名"
-            rules={[{ required: true, message: '请输入根域名' }]}
-          >
-            <Input placeholder="example.com" />
-          </Form.Item>
-
-          <Space>
-            <Button type="primary" htmlType="submit" loading={saveMutation.isPending}>
-              保存
-            </Button>
-            {setting && (
-              <Button
-                icon={<SyncOutlined />}
-                loading={verifyMutation.isPending}
-                onClick={() => verifyMutation.mutate()}
-              >
-                验证配置
-              </Button>
-            )}
-          </Space>
-        </Form>
-
-        {/* 验证结果 */}
-        {verifyResult && (
-          <Alert
-            style={{ marginTop: 16 }}
-            type={verifyResult.valid ? 'success' : 'error'}
-            icon={verifyResult.valid ? <CheckCircleOutlined /> : <CloseCircleOutlined />}
-            showIcon
-            message={verifyResult.valid ? '配置有效' : '配置无效'}
-            description={
-              verifyResult.valid ? (
-                <Space direction="vertical" size={2}>
-                  <Text>{verifyResult.message}</Text>
-                  {verifyResult.zoneStatus && verifyResult.zoneStatus !== 'active' && (
-                    <Text type="warning">
-                      域名状态为 {verifyResult.zoneStatus}，DNS 可能尚未完全生效
+          {/* 已配置摘要 */}
+          {setting && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message={
+                <Space>
+                  <Text>当前域名：<Text strong>{setting.domain}</Text></Text>
+                  {verifyResult?.valid && (
+                    <Text type="success">
+                      <CheckCircleOutlined style={{ marginRight: 4 }} />基础访问已验证
                     </Text>
                   )}
                 </Space>
-              ) : (
-                <Text>{verifyResult.message}</Text>
-              )
+              }
+            />
+          )}
+
+          <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
+            用于托管节点的 DNS 与证书。XHTTP 独立回源为新主机名设置 Full (strict) TLS，并检查回源规则权限，不修改全局 TLS。
+          </Text>
+
+          <Form
+            form={form}
+            layout="vertical"
+            onFinish={(v) =>
+              saveMutation.mutate(v as { apiToken: string; zoneId: string; domain: string })
             }
-          />
-        )}
-
-        {verifyResult?.origin && (
-          <Alert
-            style={{ marginTop: 12 }}
-            type={verifyResult.origin.readable ? 'info' : 'warning'}
-            showIcon
-            message={verifyResult.origin.readable ? 'XHTTP 回源：只读预检通过' : 'XHTTP 回源：尚未就绪'}
-            description={verifyResult.origin.message}
-          />
-        )}
-
-        {/* 删除配置 */}
-        {setting && (
-          <div style={{ marginTop: 32, borderTop: `1px solid ${token.colorBorderSecondary}`, paddingTop: 16 }}>
-            <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
-              危险操作
-            </Text>
-            <Popconfirm
-              title="确认删除 Cloudflare 配置？"
-              description="删除后，新建 VLESS+WS+TLS 节点时将无法自动创建 DNS 记录。"
-              onConfirm={() => removeMutation.mutate()}
-              okType="danger"
-              okText="删除"
-              cancelText="取消"
+          >
+            <Form.Item
+              name="apiToken"
+              label="API Token"
+              rules={setting ? [] : [{ required: true, message: '请输入 API Token' }]}
             >
-              <Button danger loading={removeMutation.isPending}>
-                删除配置
+              <Input.Password
+                placeholder={setting ? '已配置（留空不更改）' : '请输入 Cloudflare API Token'}
+              />
+            </Form.Item>
+
+            <Form.Item
+              name="zoneId"
+              label="Zone ID"
+              rules={[{ required: true, message: '请输入 Zone ID' }]}
+            >
+              <Input placeholder="Cloudflare Zone ID" />
+            </Form.Item>
+
+            <Form.Item
+              name="domain"
+              label="根域名"
+              rules={[{ required: true, message: '请输入根域名' }]}
+            >
+              <Input placeholder="example.com" />
+            </Form.Item>
+
+            <Space>
+              <Button type="primary" htmlType="submit" loading={saveMutation.isPending}>
+                保存
               </Button>
-            </Popconfirm>
-          </div>
-        )}
-      </Card>
-    </AppCard>
+              {setting && (
+                <Button
+                  icon={<SyncOutlined />}
+                  loading={verifyMutation.isPending}
+                  onClick={() => verifyMutation.mutate()}
+                >
+                  验证配置
+                </Button>
+              )}
+            </Space>
+          </Form>
+
+          {/* 验证结果 */}
+          {verifyResult && (
+            <Alert
+              style={{ marginTop: 16 }}
+              type={verifyResult.valid ? 'success' : 'error'}
+              icon={verifyResult.valid ? <CheckCircleOutlined /> : <CloseCircleOutlined />}
+              showIcon
+              message={verifyResult.valid ? '配置有效' : '配置无效'}
+              description={
+                verifyResult.valid ? (
+                  <Space direction="vertical" size={2}>
+                    <Text>{verifyResult.message}</Text>
+                    {verifyResult.zoneStatus && verifyResult.zoneStatus !== 'active' && (
+                      <Text type="warning">
+                        域名状态为 {verifyResult.zoneStatus}，DNS 可能尚未完全生效
+                      </Text>
+                    )}
+                  </Space>
+                ) : (
+                  <Text>{verifyResult.message}</Text>
+                )
+              }
+            />
+          )}
+
+          {verifyResult?.origin && (
+            <Alert
+              style={{ marginTop: 12 }}
+              type={verifyResult.origin.readable ? 'info' : 'warning'}
+              showIcon
+              message={verifyResult.origin.readable ? 'XHTTP 回源：只读预检通过' : 'XHTTP 回源：尚未就绪'}
+              description={verifyResult.origin.message}
+            />
+          )}
+
+          {/* 删除配置 */}
+          {setting && (
+            <div style={{ marginTop: 32, borderTop: `1px solid ${token.colorBorderSecondary}`, paddingTop: 16 }}>
+              <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
+                危险操作
+              </Text>
+              <Popconfirm
+                title="确认删除 Cloudflare 配置？"
+                description="删除后，新建 VLESS+WS+TLS 节点时将无法自动创建 DNS 记录。"
+                onConfirm={() => removeMutation.mutate()}
+                okType="danger"
+                okText="删除"
+                cancelText="取消"
+              >
+                <Button danger loading={removeMutation.isPending}>
+                  删除配置
+                </Button>
+              </Popconfirm>
+            </div>
+          )}
+        </Card>
+      </AppCard>
+    </>
   );
 }
