@@ -89,7 +89,7 @@ export default function HardwareInfoCard({
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <span className={mono ? 'font-mono tabular-nums' : undefined}>{value}</span>
         {old && (
-          <div className="mt-0.5 text-[11.5px] text-[var(--np-status-warn)]">
+          <div className="mt-0.5 font-sans text-[11.5px] font-normal text-[var(--np-status-warn)]">
             本次未获取；上次成功 {dayjs(entry.collectedAt).format('YYYY-MM-DD HH:mm')}
           </div>
         )}
@@ -97,6 +97,8 @@ export default function HardwareInfoCard({
     );
   };
 
+  const archStale = missingFields.includes('architecture');
+  const rootFsStale = missingFields.includes('rootFsType');
   const virtualGuest =
     fields.virtualizationRole?.value === 'guest' &&
     ['kvm', 'qemu', 'xen', 'vmware', 'microsoft', 'virtualbox', 'parallels'].includes(
@@ -178,7 +180,7 @@ export default function HardwareInfoCard({
                     <Cpu size={14} className="text-[var(--chart-1)]" aria-hidden="true" />
                     CPU
                   </div>
-                  {fields.architecture && (
+                  {fields.architecture && !archStale && (
                     <span className="rounded border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] px-1.5 py-0.5 font-mono text-[11.5px] text-[var(--np-text-secondary)]">
                       {String(fields.architecture.value)}
                     </span>
@@ -195,10 +197,10 @@ export default function HardwareInfoCard({
                     {renderField('cpuLogicalCores', false, true)}
                   </div>
                 </div>
-                {!fields.architecture && (
-                  <div className="flex items-center justify-between gap-2 text-[12px]">
-                    <span className="text-[var(--np-text-muted)]">架构</span>
-                    {renderField('architecture')}
+                {(!fields.architecture || archStale) && (
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-[12px]">
+                    <span className="shrink-0 text-[var(--np-text-muted)]">架构</span>
+                    <div className="min-w-0 text-right">{renderField('architecture', false, true)}</div>
                   </div>
                 )}
               </div>
@@ -225,7 +227,7 @@ export default function HardwareInfoCard({
                     <HardDrive size={14} className="text-[var(--chart-3)]" aria-hidden="true" />
                     根文件系统 /
                   </div>
-                  {fields.rootFsType && (
+                  {fields.rootFsType && !rootFsStale && (
                     <span className="rounded border border-[var(--np-border-default)] bg-[var(--np-bg-surface-1)] px-1.5 py-0.5 font-mono text-[11.5px] text-[var(--np-text-secondary)]">
                       {String(fields.rootFsType.value)}
                     </span>
@@ -235,10 +237,10 @@ export default function HardwareInfoCard({
                 <div className="font-mono text-[20px] font-semibold leading-tight tabular-nums text-[var(--np-text-primary)]">
                   {renderField('rootTotalBytes', true, true)}
                 </div>
-                {!fields.rootFsType && (
-                  <div className="flex items-center justify-between gap-2 text-[12px]">
-                    <span className="text-[var(--np-text-muted)]">文件系统</span>
-                    {renderField('rootFsType')}
+                {(!fields.rootFsType || rootFsStale) && (
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-[12px]">
+                    <span className="shrink-0 text-[var(--np-text-muted)]">文件系统</span>
+                    <div className="min-w-0 text-right">{renderField('rootFsType', false, true)}</div>
                   </div>
                 )}
                 <div className="mt-auto">
